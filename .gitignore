@@ -1,0 +1,11 @@
+# Segredos e dados locais
+.env
+*.xlsx
+docs/ultima_importacao.md
+*.dump
+*.sql.gz
+
+# Ambiente e caches do Python
+.venv/
+__pycache__/
+.pytest_cache/
