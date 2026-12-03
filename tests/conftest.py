@@ -5,6 +5,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 
 from app.config import settings
+import app.models  # noqa: F401  (registra as tabelas antes do create_all)
 from app.db import Base, get_db
 from app.main import app
 
