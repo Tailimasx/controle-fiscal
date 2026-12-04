@@ -60,12 +60,17 @@ Resumo para retomar o trabalho em qualquer conversa. Atualizado ao fim de cada p
 - Importação pela tela (Task 7c-1, só admin) e botão "Exportar planilha completa".
 - Exportação: lançamentos filtrados (xlsx ou CSV) e matriz mensal e planilha completa (xlsx, texto das células como na planilha original).
 
-## Pendências
-
-- Conteúdo das telas (7c: lançamentos, empresas, obrigações, importar, painel); elas devem escutar `mudanca`/`recarregar` do `eventos.js`.
-## Atualização 04/12 (Task 9, parte local)
+## Atualização 04/12 (publicação e entrega)
 
 - Controle mensal: "Incluir empresa no mês" e "Retirar" (409 se houver lançamento).
-- `scripts/teste_simultaneo.py` (4 usuários; resultado em `docs/teste_simultaneo.md`: aprovado), README final, `docs/publicacao.md` (rede local e Render + Neon), `iniciar.bat`.
+- `scripts/teste_simultaneo.py` (4 usuários), `docs/publicacao.md` (rede local e Render + Neon), `iniciar.bat`.
 - `config.py` aceita o endereço `postgresql://` do Neon; `db.py` com `pool_pre_ping`.
-- Falta: publicar (Render + Neon), revisão final, roteiro de QA da usuária, dois documentos finais.
+- Revisão final feita; publicado em https://controle-fiscal-2hw3.onrender.com (Render + Neon), planilha importada.
+- Testes: 123 automatizados aprovados; teste de 4 usuários aprovado local e no site (`docs/teste_simultaneo.md`); roteiro de QA (16 testes) aprovado.
+- Documentos finais (apresentação e documentação técnica) gerados fora do repositório.
+
+## Melhorias em aberto
+
+- Formatação visual (cores e títulos) da planilha completa exportada.
+- Layout no celular; aviso de conflito na tela Obrigações.
+- Gestão de usuários, permissões detalhadas, auditoria, migrações (Alembic).

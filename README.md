@@ -1,15 +1,22 @@
 # Controle Fiscal Compartilhado
 
 Aplicação web para a equipe fiscal acompanhar junta, em tempo real, as obrigações de cada empresa, mês a mês.
-Substitui a planilha compartilhada: várias pessoas editam ao mesmo tempo sem apagar o trabalho umas das outras.
+Substitui as planilhas mensais de cada fiscal por uma base única: várias pessoas editam ao mesmo tempo sem apagar
+o trabalho umas das outras.
 Feita com Python, FastAPI, SQLAlchemy, PostgreSQL, Pandas e HTML + JavaScript (sem Node).
+
+Projeto idealizado e conduzido por Tainá Lima, com o código desenvolvido com o Claude Code. Fiquei responsável
+pelos requisitos, decisões, testes de qualidade e publicação.
+
+Versão publicada (dados fictícios; o primeiro acesso pode demorar cerca de um minuto):
+https://controle-fiscal-2hw3.onrender.com
 
 ## O que o sistema faz
 
 - **Controle mensal:** matriz de empresas × obrigações, por competência e regime, com cores por situação.
   Permite abrir um mês novo (copia a carteira do anterior), incluir e retirar empresas do mês.
 - **Edição simultânea segura:** campos diferentes são juntados; no mesmo campo, a segunda pessoa recebe o
-  aviso de conflito e escolhe o valor. Nada é sobrescrito em silêncio.
+  aviso de conflito e escolhe o valor. Em lançamentos e empresas, nada é sobrescrito em silêncio.
 - **Tempo real:** mudanças aparecem nas outras telas, com indicador de conexão e aviso "em uso" na célula.
 - **Painel, Lançamentos, Empresas e Obrigações:** totais, filtros, cadastros e vencimentos.
 - **Importar/Exportar:** carga inicial da planilha (administrador) e exportação em `.xlsx` e `.csv`.
@@ -98,7 +105,7 @@ docs/          decisões, publicação, teste simultâneo, especificações
 |---|---|---|
 | Importação da planilha | Permissões (já há usuários, sessão e administrador) | Relatórios gerenciais e por colaborador |
 | Controle mensal e demais telas | Histórico (autor, data e versão em cada registro) | Auditoria avançada |
-| Proteção contra edição simultânea | Vencimentos (dia por obrigação) | Notificações e alertas |
+| Proteção contra edição simultânea e "Atrasado" por dia de vencimento | Alertas (o dia de vencimento já é cadastrado) | Notificações e alertas |
 | Tempo real (SSE) e aviso "em uso" | Vários processos (trocar o distribuidor de eventos) | Power BI, OneDrive/SharePoint |
 | Exportação `.xlsx` e `.csv` | Migrações de banco (Alembic) | Outros modelos de planilha e integrações |
 
@@ -111,3 +118,5 @@ docs/          decisões, publicação, teste simultâneo, especificações
 
 - Um único processo do servidor (o tempo real e o aviso "em uso" ficam na memória).
 - Na rede local, o navegador limita a 6 conexões por endereço: evite abrir muitas abas do sistema.
+- A tela Obrigações não tem aviso de conflito: se duas pessoas mudam o mesmo campo, vale a última gravação.
+- O layout no celular precisa melhorar.
