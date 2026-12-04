@@ -95,6 +95,7 @@ def test_listar_usuarios_so_ativos_sem_tecnico(client, db, cenario):
 # ---------- atividades ----------
 
 def test_criar_atividade_registra_responsavel(logado, db, cenario):
+    _carteira(db, cenario, date(2026, 11, 1))
     resposta = logado.post("/api/atividades", json={
         "empresa_id": cenario["empresa"], "competencia": "2026-11", "tipo_obrigacao_id": cenario["das"]})
     assert resposta.status_code == 201
@@ -115,7 +116,8 @@ def test_criar_atividade_invalida_422(logado, cenario):
     assert logado.post("/api/atividades", json={**base, "empresa_id": 999}).status_code == 422
 
 
-def test_valor_formato_brasileiro(logado, cenario):
+def test_valor_formato_brasileiro(logado, db, cenario):
+    _carteira(db, cenario, date(2026, 11, 1))
     base = {"empresa_id": cenario["empresa"], "competencia": "2026-11", "tipo_obrigacao_id": cenario["das"]}
     for texto, esperado in (("1.234,56", "1234.56"), ("1234.56", "1234.56"), (1234.56, "1234.56"), ("10,5", "10.50")):
         resposta = logado.post("/api/atividades", json={**base, "valor": texto})
@@ -461,3 +463,11 @@ def test_carteira_nao_retira_empresa_com_lancamento_no_mes(logado, db, cenario):
     assert resposta.status_code == 409
     assert "lançamentos" in resposta.json()["detail"]
     assert db.scalar(select(func.count()).select_from(Carteira)) == 1
+
+
+def test_nao_cria_lancamento_de_empresa_fora_do_mes(logado, db, cenario):
+    corpo = {"empresa_id": cenario["empresa"], "competencia": "2026-11", "tipo_obrigacao_id": cenario["dms"]}
+    resposta = logado.post("/api/atividades", json=corpo)  # outra pessoa retirou a empresa do mês
+    assert resposta.status_code == 409
+    assert "não está neste mês" in resposta.json()["detail"]
+    assert db.scalar(select(func.count()).select_from(Atividade)) == 0

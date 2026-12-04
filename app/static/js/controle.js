@@ -471,6 +471,10 @@ function desenharListaDoPainel(ctx) {
 /** Abre o painel com o lançamento `atividade` da célula (null = novo lançamento). */
 function mostrarLancamento(empresaId, tipoId, atividade) {
   const linha = linhaDa(empresaId);
+  if (!linha) {  // outra pessoa retirou a empresa do mês
+    fecharPainelLateral();
+    return null;
+  }
   const tipo = tipoDo(tipoId);
   const conteudo = $("modelo-lancamento").content.cloneNode(true).firstElementChild;
   const form = conteudo.querySelector("form");
@@ -533,7 +537,8 @@ async function criar(ctx, valores) {
   let registro;
   try {
     registro = await api("POST", "/api/atividades", corpo);
-  } catch {
+  } catch (erro) {
+    if (erro?.status === 409) await recarregarMatriz();  // a empresa saiu do mês: mostra a matriz atual
     return;  // api.js já avisou (422 com a mensagem do campo)
   }
   toast("sucesso", "Lançamento criado.");

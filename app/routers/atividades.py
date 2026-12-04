@@ -3,11 +3,12 @@ from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.deps import usuario_atual
-from app.models import Atividade, Empresa, TipoObrigacao, Usuario
+from app.models import Atividade, Carteira, Empresa, TipoObrigacao, Usuario
 from app.routers.edicao import executar_edicao, executar_exclusao
 from app.schemas import (AtividadeEntrada, EdicaoEntrada, FiltroAtividades, competencia_texto,
                          validar_edicao)
@@ -47,6 +48,12 @@ def criar(corpo: AtividadeEntrada, db: Session = Depends(get_db), usuario: Usuar
                                (Usuario, responsavel_id, "responsavel_id")):
         if db.get(modelo, id_) is None:
             raise HTTPException(422, [{"campo": campo, "mensagem": "Registro não encontrado."}])
+    # Trava compartilhada na linha da carteira até o commit: quem estiver retirando a empresa do mês espera.
+    na_carteira = db.scalar(select(Carteira.id).where(Carteira.empresa_id == corpo.empresa_id,
+                                                      Carteira.competencia == corpo.competencia)
+                            .with_for_update(read=True))
+    if na_carteira is None:
+        raise HTTPException(409, "A empresa não está neste mês (alguém pode tê-la retirado). Nada foi gravado.")
     dados = corpo.model_dump(exclude={"responsavel_id"})
     atividade = Atividade(**dados, responsavel_id=responsavel_id, criado_por=usuario.id,
                           atualizado_por=usuario.id)  # origem fica MANUAL (padrão do modelo)

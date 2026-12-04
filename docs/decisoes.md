@@ -25,5 +25,6 @@
 - **`montar_matriz`** foi movida da rota para `services/consultas.py` para a tela e a exportação usarem a mesma montagem. O parâmetro `formato` entra num filtro derivado (`FiltroExportacao`), pois `FiltroAtividades` recusa parâmetros desconhecidos.
 - **Nomes dos arquivos**: `lancamentos_AAAA-MM.xlsx|csv` (com competência) ou `lancamentos.xlsx|csv`; `controle_AAAA-MM_<regime>.xlsx`.
 - **Carteira do mês pela tela**: "Incluir empresa no mês" e "Retirar" no Controle mensal. Retirar empresa com lançamento no mês → 409, para o lançamento não sumir da matriz.
+- **Revisão final**: lançar em empresa fora do mês → 409 (trava na linha da carteira); textos começados por `=` não viram fórmula na exportação; `/saude` não devolve o erro do banco; `/docs` desligado.
 - **Publicação**: o endereço `postgresql://` do provedor é convertido para o driver `psycopg`; `pool_pre_ping` troca conexões derrubadas pelo banco gratuito; `criar_banco` só tenta criar o banco se não conseguir conectar nele.
 - **Teste simultâneo** (`scripts/teste_simultaneo.py`): usa empresa e competência próprias (2099-01) e apaga tudo no final.

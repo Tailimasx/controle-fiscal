@@ -59,10 +59,24 @@ def _ajustar_larguras(planilha) -> None:
         planilha.column_dimensions[coluna[0].column_letter].width = min(maior + 2, 50)
 
 
+def _sem_formulas(planilha) -> None:
+    """Tudo o que se exporta é dado: texto começado por "=" digitado por alguém não pode virar fórmula."""
+    for linha in planilha.iter_rows():
+        for celula in linha:
+            if celula.data_type == "f":
+                celula.data_type = "s"
+
+
+def _texto_seguro_csv(v):
+    """No CSV não há tipo de célula: o apóstrofo impede o Excel de executar o texto como fórmula."""
+    return "'" + v if isinstance(v, str) and v.startswith(("=", "+", "-", "@", "\t", "\r")) else v
+
+
 def _xlsx(tabela: pd.DataFrame, aba: str) -> bytes:
     saida = BytesIO()
     with pd.ExcelWriter(saida, engine="openpyxl", date_format="DD/MM/YYYY") as escritor:
         tabela.to_excel(escritor, sheet_name=aba, index=False)
+        _sem_formulas(escritor.sheets[aba])
         _ajustar_larguras(escritor.sheets[aba])
     return saida.getvalue()
 
@@ -73,6 +87,8 @@ def _csv(tabela: pd.DataFrame) -> bytes:
     for coluna in ("Data conclusão", "Data envio"):
         tabela[coluna] = tabela[coluna].map(lambda d: _data(d) if d else None)
     tabela["Valor"] = tabela["Valor"].map(lambda v: _valor_br(v) if v is not None else None)
+    for coluna in ("Empresa", "Obrigação", "Responsável", "Observação"):
+        tabela[coluna] = tabela[coluna].map(_texto_seguro_csv, na_action="ignore")
     return tabela.to_csv(sep=";", index=False).encode("utf-8-sig")
 
 
@@ -136,6 +152,7 @@ def exportar_completa(session: Session, hoje: date | None = None) -> bytes:
             aba.append(["EMPRESA"] + cabecalho[1:])  # como o cabeçalho da planilha original
             for linha in linhas:
                 aba.append(linha)
+        _sem_formulas(aba)
         _ajustar_larguras(aba)
     saida = BytesIO()
     livro.save(saida)

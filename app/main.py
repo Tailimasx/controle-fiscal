@@ -1,5 +1,6 @@
 """Ponto de entrada da aplicação FastAPI."""
 import asyncio
+import logging
 import signal
 import threading
 from contextlib import asynccontextmanager, suppress
@@ -54,7 +55,9 @@ async def ciclo_de_vida(_app: FastAPI):
         await limpeza
 
 
-app = FastAPI(title="Controle Fiscal Compartilhado", lifespan=ciclo_de_vida)
+# Sem /docs e /openapi.json: num endereço público eles só descrevem a API para estranhos.
+app = FastAPI(title="Controle Fiscal Compartilhado", lifespan=ciclo_de_vida,
+              docs_url=None, redoc_url=None, openapi_url=None)
 # Sessão em cookie assinado (12 h). https_only=False: o sistema roda em rede local, sem HTTPS.
 app.add_middleware(SessionMiddleware, secret_key=settings.secret_key, https_only=False, max_age=12 * 60 * 60)
 for modulo in (auth, empresas, tipos, atividades, competencias, eventos, exportacao, importacao, paginas):
@@ -67,6 +70,7 @@ def saude(db: Session = Depends(get_db)):
     """Confere se a aplicação está no ar e se o banco responde."""
     try:
         db.execute(text("SELECT 1"))
-    except Exception as erro:
-        return JSONResponse(status_code=503, content={"status": "erro", "banco": str(erro)})
+    except Exception:
+        logging.getLogger("uvicorn.error").exception("Banco indisponível")  # o detalhe fica só no log
+        return JSONResponse(status_code=503, content={"status": "erro", "banco": "indisponível"})
     return {"status": "ok", "banco": "ok"}

@@ -93,7 +93,7 @@ def incluir_na_carteira(corpo: CarteiraEntrada, db: Session = Depends(get_db),
 @router.delete("/carteira/{id}")
 def retirar_da_carteira(id: int, db: Session = Depends(get_db), usuario: Usuario = Depends(usuario_atual)):
     por, por_id = usuario.nome, usuario.id
-    linha = db.get(Carteira, id)
+    linha = db.get(Carteira, id, with_for_update=True)  # espera quem estiver lançando nesta empresa
     if linha is None:
         raise HTTPException(404, "Linha da carteira não encontrada.")
     if db.scalar(select(Atividade.id).where(Atividade.empresa_id == linha.empresa_id,

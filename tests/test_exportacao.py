@@ -5,6 +5,7 @@ from io import BytesIO
 
 import pandas as pd
 import pytest
+from openpyxl import load_workbook
 
 from app.auth import hash_senha
 from app.models import (Atividade, Canal, Carteira, Empresa, Regime, Situacao, TipoObrigacao, Usuario)
@@ -139,3 +140,24 @@ def test_exporta_planilha_completa(logado, db):
 
 def test_exporta_completa_exige_login(client):
     assert client.get("/api/exportar/completa").status_code == 401
+
+
+@pytest.mark.parametrize("rota", ["/api/exportar/lancamentos?formato=xlsx", "/api/exportar/completa",
+                                  "/api/exportar/matriz?competencia=2026-11&regime=SIMPLES"])
+def test_texto_com_igual_nao_vira_formula_no_xlsx(logado, db, rota):
+    empresa = db.query(Empresa).one()
+    empresa.razao_social = '=HYPERLINK("http://x","clique")'
+    db.query(Carteira).update({"nome_no_mes": None})
+    db.commit()
+    livro = load_workbook(BytesIO(logado.get(rota).content))
+    celulas = [c for aba in livro for linha in aba.iter_rows() for c in linha]
+    assert not [c.value for c in celulas if c.data_type == "f"]
+    assert empresa.razao_social in [c.value for c in celulas]  # o texto continua igual
+
+
+@pytest.mark.parametrize("texto", ["=1+1", "+55 71", "-2", "@x"])
+def test_texto_perigoso_no_csv_ganha_apostrofo(logado, db, texto):
+    db.query(Atividade).update({"observacao": texto})
+    db.commit()
+    conteudo = logado.get("/api/exportar/lancamentos?formato=csv").content.decode("utf-8-sig")
+    assert f"'{texto}" in conteudo

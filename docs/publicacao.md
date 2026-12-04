@@ -14,9 +14,10 @@ Sem HTTPS: use apenas numa rede de confiança.
 
 O Neon guarda o banco PostgreSQL; o Render roda a aplicação a partir do GitHub.
 
-1. **Neon:** crie um projeto e copie a *connection string* (começa com `postgresql://`). Ela contém a senha do
+1. **Neon:** crie um projeto e copie a *connection string* (começa com `postgresql://`), com a opção
+   *Connection pooling* **desligada**. Ela contém a senha do
    banco: não envie por mensagem e não grave em arquivo do projeto.
-2. **Render:** *New → Web Service*, conecte o repositório e preencha:
+2. **Render:** *New → Web Service*, conecte o repositório, escolha a **mesma região do Neon** (ex.: Ohio) e preencha:
 
 | Campo | Valor |
 |---|---|
@@ -33,6 +34,7 @@ O Neon guarda o banco PostgreSQL; o Render roda a aplicação a partir do GitHub
 | `SECRET_KEY` | texto longo e aleatório (botão *Generate*) |
 | `SENHA_DEMO` | uma senha forte; **não** use a do exemplo num endereço público |
 | `PYTHON_VERSION` | `3.13.7` |
+| `TZ` | `America/Sao_Paulo` (sem isto, horários e "Atrasado" saem com 3 horas de diferença) |
 
 4. Faça o deploy e abra o endereço `https://….onrender.com`. `…/saude` deve responder `ok`.
 5. Entre como `fiscal1` e envie a planilha em **Importar/Exportar** (é ela que cria as obrigações e os meses).
