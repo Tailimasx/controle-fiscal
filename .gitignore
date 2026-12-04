@@ -9,3 +9,6 @@ docs/ultima_importacao.md
 .venv/
 __pycache__/
 .pytest_cache/
+
+# Logo da Omni: fica fora do Git até a decisão sobre repositório público
+app/static/img/logo-omni*.svg
