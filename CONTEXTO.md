@@ -63,3 +63,9 @@ Resumo para retomar o trabalho em qualquer conversa. Atualizado ao fim de cada p
 ## Pendências
 
 - Conteúdo das telas (7c: lançamentos, empresas, obrigações, importar, painel); elas devem escutar `mudanca`/`recarregar` do `eventos.js`.
+## Atualização 04/12 (Task 9, parte local)
+
+- Controle mensal: "Incluir empresa no mês" e "Retirar" (409 se houver lançamento).
+- `scripts/teste_simultaneo.py` (4 usuários; resultado em `docs/teste_simultaneo.md`: aprovado), README final, `docs/publicacao.md` (rede local e Render + Neon), `iniciar.bat`.
+- `config.py` aceita o endereço `postgresql://` do Neon; `db.py` com `pool_pre_ping`.
+- Falta: publicar (Render + Neon), revisão final, roteiro de QA da usuária, dois documentos finais.
