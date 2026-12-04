@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.deps import usuario_atual
-from app.models import Carteira, Empresa, Regime, Usuario
+from app.models import Atividade, Carteira, Empresa, Regime, Usuario
 from app.schemas import CarteiraEntrada, Competencia, competencia_texto
 from app.services.consultas import montar_matriz, montar_painel
 from app.services.eventos import broadcaster, montar_evento
@@ -96,6 +96,9 @@ def retirar_da_carteira(id: int, db: Session = Depends(get_db), usuario: Usuario
     linha = db.get(Carteira, id)
     if linha is None:
         raise HTTPException(404, "Linha da carteira não encontrada.")
+    if db.scalar(select(Atividade.id).where(Atividade.empresa_id == linha.empresa_id,
+                                            Atividade.competencia == linha.competencia).limit(1)):
+        raise HTTPException(409, "A empresa tem lançamentos neste mês; exclua-os antes de retirá-la.")
     competencia = competencia_texto(linha.competencia)
     db.delete(linha)
     db.commit()

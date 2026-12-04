@@ -38,6 +38,7 @@
       <option value="">Todos</option>
     </select>
   </div>
+  <button id="botao-incluir" type="button" class="botao" hidden>Incluir empresa no mês</button>
   <a id="botao-exportar" class="botao barra-filtros-acao" href="/api/exportar/matriz">Exportar</a>
   <a class="botao" href="/api/exportar/completa">Exportar planilha completa</a>
 </form>
@@ -53,6 +54,22 @@
 {# Conteúdo do painel lateral (clonado pelo controle.js): formulário compartilhado com a tela Lançamentos. #}
 <template id="modelo-lancamento">
   {% with celula = true %}{% include "_form_lancamento.html" %}{% endwith %}
+</template>
+<template id="modelo-incluir">
+  <div class="lancamento">
+    <header class="lancamento-cabecalho">
+      <p class="lancamento-contexto"></p>
+      <h2 class="lancamento-titulo">Incluir empresa no mês</h2>
+    </header>
+    <form class="form-lancamento">
+      <div class="campo">
+        <label for="incluir-empresa">Empresa</label>
+        <select id="incluir-empresa" name="empresa_id" required></select>
+      </div>
+      <p class="incluir-ajuda"></p>
+      <button type="submit" class="botao botao-primario">Incluir</button>
+    </form>
+  </div>
 </template>
 {% endblock %}
 {% block scripts %}

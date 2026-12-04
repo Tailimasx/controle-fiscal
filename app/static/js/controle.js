@@ -161,6 +161,7 @@ function preencherCelula(td, linha, tipo) {
 }
 
 function desenharMatriz() {
+  $("botao-incluir").hidden = !matriz.aberta;
   vazio.hidden = true;
   rodape.replaceChildren();
   if (!matriz.aberta || !matriz.linhas.length) rolagem.hidden = true;
@@ -206,6 +207,7 @@ function desenharMatriz() {
     th.scope = "row";
     th.className = "coluna-empresa";
     th.textContent = linha.empresa.razao_social;
+    if (!Object.values(linha.celulas).some((atividades) => atividades.length)) th.append(botaoRetirar(linha));
     th.title = [linha.empresa.razao_social, linha.empresa.cnpj && `CNPJ ${linha.empresa.cnpj}`,
                 linha.empresa.municipio].filter(Boolean).join(" · ");
     tr.append(th);
@@ -340,6 +342,82 @@ async function abrirCompetencia(botao, competencia) {
   } catch {
     botao.disabled = false;  // 422 (sem carteira no mês anterior) etc.: api.js já mostrou a mensagem
   }
+}
+
+// ---------- carteira do mês: incluir e retirar empresa ----------
+
+function botaoRetirar(linha) {
+  const botao = document.createElement("button");
+  botao.type = "button";
+  botao.className = "botao botao-fantasma botao-pequeno botao-retirar";
+  botao.textContent = "Retirar";
+  botao.setAttribute("aria-label", `Retirar ${linha.empresa.razao_social} do mês`);
+  botao.addEventListener("click", async () => {
+    const rotulo = rotuloCompetencia(matriz.competencia);
+    if (!confirm(`Retirar ${linha.empresa.razao_social} de ${rotulo}? O cadastro da empresa continua.`)) return;
+    if (aberto?.empresaId === linha.empresa.id) {
+      if (!podeDescartar()) return;
+      fecharPainelLateral();
+    }
+    botao.disabled = true;
+    try {
+      await api("DELETE", `/api/carteira/${linha.carteira_id}`);
+      toast("sucesso", "Empresa retirada do mês.");
+    } catch { /* api.js já avisou (ex.: alguém lançou algo nela agora há pouco) */ }
+    await recarregarMatriz();
+  });
+  return botao;
+}
+
+async function abrirInclusao() {
+  if (!podeDescartar()) return;
+  const competencia = matriz.competencia;
+  const regime = filtros.regime.value;
+  let empresas;
+  try {
+    empresas = await api("GET", `/api/empresas?ativo=true&regime=${regime}`);
+  } catch {
+    return;  // api.js já avisou
+  }
+  const naMatriz = new Set(matriz.linhas.map((l) => l.empresa.id));
+  const fora = empresas.filter((e) => !naMatriz.has(e.id));
+  const conteudo = $("modelo-incluir").content.cloneNode(true).firstElementChild;
+  const form = conteudo.querySelector("form");
+  const botao = form.querySelector('button[type="submit"]');
+  conteudo.querySelector(".lancamento-contexto").textContent =
+    `${rotuloCompetencia(competencia)} · ${filtros.regime.selectedOptions[0].text}`;
+  form.elements.empresa_id.replaceChildren(new Option("Escolha a empresa", ""),
+    ...fora.map((e) => new Option(e.razao_social, String(e.id))));
+  conteudo.querySelector(".incluir-ajuda").textContent = fora.length
+    ? "Aparecem as empresas ativas deste regime que ainda não estão no mês."
+    : "Todas as empresas ativas deste regime já estão no mês. Cadastre uma nova na tela Empresas.";
+  botao.disabled = !fora.length;
+  form.addEventListener("submit", async (evento) => {
+    evento.preventDefault();
+    const empresaId = Number(form.elements.empresa_id.value);
+    if (!empresaId) {
+      toast("aviso", "Escolha a empresa.");
+      return;
+    }
+    botao.disabled = true;
+    try {
+      await api("POST", "/api/carteira", { empresa_id: empresaId, competencia, regime });
+    } catch {
+      botao.disabled = false;  // 409 (já está no mês): api.js já avisou
+      return;
+    }
+    toast("sucesso", "Empresa incluída no mês.");
+    if (form.isConnected) fecharPainelLateral();
+    // a empresa entra no fim da lista: filtra por ela para ficar à vista
+    filtros.q.value = fora.find((e) => e.id === empresaId).razao_social;
+    salvarFiltrosNaUrl();
+    await recarregarMatriz();
+  });
+  aberto = null;
+  selecionada = null;
+  marcarSelecionada();
+  abrirPainelLateral(conteudo, { focoAoFechar: () => $("botao-incluir") });
+  sairDaCelula();
 }
 
 // ---------- painel lateral: formulário do lançamento ----------
@@ -755,6 +833,7 @@ function ligarEventos() {
     filtros[nome].addEventListener("change", () => { salvarFiltrosNaUrl(); aplicarFiltros(); });
   }
   $("filtros").addEventListener("submit", (evento) => evento.preventDefault());  // Enter na busca
+  $("botao-incluir").addEventListener("click", abrirInclusao);
   tabela.addEventListener("click", (evento) => {
     const td = evento.target.closest("td[data-tipo]");
     if (td) abrirCelula(td);

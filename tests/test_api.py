@@ -450,3 +450,14 @@ def test_carteira_incluir_e_retirar(logado, db, cenario, monkeypatch):
     assert logado.delete(f"/api/carteira/{resposta.json()['id']}").status_code == 204
     assert logado.delete(f"/api/carteira/{resposta.json()['id']}").status_code == 404
     assert [(e["entidade"], e["acao"]) for e in eventos] == [("carteira", "criado"), ("carteira", "excluido")]
+
+
+def test_carteira_nao_retira_empresa_com_lancamento_no_mes(logado, db, cenario):
+    corpo = {"empresa_id": cenario["empresa"], "competencia": "2026-11", "regime": "SIMPLES"}
+    linha = logado.post("/api/carteira", json=corpo).json()["id"]
+    assert logado.post("/api/atividades", json={"empresa_id": cenario["empresa"], "competencia": "2026-11",
+                                                "tipo_obrigacao_id": cenario["dms"]}).status_code == 201
+    resposta = logado.delete(f"/api/carteira/{linha}")
+    assert resposta.status_code == 409
+    assert "lançamentos" in resposta.json()["detail"]
+    assert db.scalar(select(func.count()).select_from(Carteira)) == 1

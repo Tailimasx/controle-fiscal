@@ -313,6 +313,7 @@ input[aria-invalid="true"], select[aria-invalid="true"] { border-color: var(--co
   background: var(--cor-branco);
   border-right-color: var(--cor-borda-forte);
 }
+.botao-retirar { margin-left: 6px; height: 20px; }
 .matriz thead .coluna-empresa { z-index: 3; background: var(--cor-fundo); }   /* canto: acima das duas */
 .matriz tr.zebra > * { background: var(--cor-fundo); }
 
