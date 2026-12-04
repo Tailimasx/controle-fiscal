@@ -17,7 +17,7 @@
 - Não versionar: `*.xlsx`, `.env`, `docs/ultima_importacao.md`, `.venv/`, dumps.
 - Senha do PostgreSQL só em `.env` (`DATABASE_URL=postgresql+psycopg://postgres:<senha>@localhost:5432/controle_fiscal`). Banco de testes: `controle_fiscal_test`.
 - Não inventar dados da planilha; não inventar prazos (`dia_vencimento` nasce nulo).
-- Cores: azul-marinho `#1B2A41`, azul médio `#2F6FB2`, branco gelo `#F4F6F8` (fundo), cinza claro `#DDE2E8`, verde `#2E9E5B` concluído, amarelo `#E3B341` pendente/aguardando, vermelho `#D64545` atrasado/erro, cinza `#9AA5B1` sem movimento.
+- Cores (identidade da Omni Assessoria Contábil, pedido da usuária): azul-marinho `#16265F` (topo/menu), azul médio `#1F4EA0` (botões/seleção), azul claro `#3E8FD4` (destaques), texto `#161B26`, branco gelo `#F4F6F8` (fundo), cinza claro `#DDE2E8`; status: verde `#2E9E5B` concluído, amarelo `#E3B341` pendente/aguardando, vermelho `#D64545` atrasado/erro, cinza `#9AA5B1` sem movimento. Logo: `app/static/img/logo-omni-branca.svg` (versão branca, fundo escuro) baixada de omnicontabilidade.xyz/assets/.
 - Comentários úteis no código nas partes não óbvias (importação, concorrência, SSE). Sem código desnecessário.
 - Manter `CONTEXTO.md` atualizado ao fim de cada parte (decisões aprovadas, estrutura, concluído, pendências). Atualizar o Google Doc "Controle Fiscal Compartilhado – Manual do Sistema" (id `1KwhBZJ8AGc5HNRfx-_zEjDysRt4feNTg1G0Uhc2RVjQ`) em estilo manual ao fim de cada parte.
 - Rodar comandos com o Python do venv: `.venv\Scripts\python -m pytest …`.
