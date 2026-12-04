@@ -10,6 +10,14 @@ const FALHAS_ATE_SEM_CONEXAO = 3;
 const ESPERA_RECONEXAO_MS = 3000;
 const USUARIO_ID = Number(document.body.dataset.usuarioId);
 
+// Filtros lembrados por aba do navegador (sessionStorage não é dividido entre abas, então uma não mexe na
+// outra): ao voltar a uma tela pelo menu (endereço sem filtros), reaproveita os últimos usados nela.
+// Roda antes do script da tela, que lê os filtros do endereço.
+const CHAVE_FILTROS = `filtros:${location.pathname}`;
+const filtrosGuardados = sessionStorage.getItem(CHAVE_FILTROS);
+if (!location.search && filtrosGuardados) history.replaceState(history.state, "", location.pathname + filtrosGuardados);
+window.addEventListener("pagehide", () => sessionStorage.setItem(CHAVE_FILTROS, location.search));
+
 const indicador = document.getElementById("indicador-conexao");
 const texto = indicador.querySelector(".indicador-texto");
 const hora = indicador.querySelector(".indicador-hora");
