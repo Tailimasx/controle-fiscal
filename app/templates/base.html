@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ titulo }} · Controle Fiscal</title>
+  <link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body class="app">
+  <a class="pular" href="#conteudo">Pular para o conteúdo</a>
+
+  <header class="barra-topo">
+    <a class="marca" href="/controle">
+      <img src="/static/img/logo-omni-branca.svg" alt="Omni Assessoria Contábil" onerror="this.hidden=true" width="96" height="32">
+      <span class="marca-nome">Controle Fiscal</span>
+    </a>
+    <div id="indicador-conexao" class="indicador-conexao" data-estado="neutro" role="status">
+      <span class="indicador-bolinha" aria-hidden="true"></span>
+      <span class="indicador-texto">Conectando…</span>
+    </div>
+    <div class="usuario">
+      <span class="usuario-nome">{{ usuario.nome }}</span>
+      <button type="button" id="botao-sair" class="botao botao-topo">Sair</button>
+    </div>
+  </header>
+
+  <nav class="menu-lateral" aria-label="Menu principal">
+    <ul>
+      {% for rota, rotulo in MENU %}
+      <li><a href="{{ rota }}"{% if rota == ativo %} aria-current="page"{% endif %}>{{ rotulo }}</a></li>
+      {% endfor %}
+    </ul>
+  </nav>
+
+  <main id="conteudo" class="area-trabalho" tabindex="-1">
+    {% block conteudo %}{% endblock %}
+  </main>
+
+  <script type="module">
+    import { api } from "/static/js/api.js";
+    const sair = document.getElementById("botao-sair");
+    sair.addEventListener("click", async () => {
+      sair.disabled = true;
+      try {
+        await api("POST", "/api/logout");
+        location.href = "/login";
+      } catch {
+        sair.disabled = false;  // api.js já avisou o erro
+      }
+    });
+  </script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

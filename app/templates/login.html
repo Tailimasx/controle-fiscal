@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Entrar · Controle Fiscal</title>
+  <link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body class="pagina-login">
+  <main class="cartao-login">
+    <header class="cartao-login-topo">
+      <img src="/static/img/logo-omni-branca.svg" alt="Omni Assessoria Contábil" onerror="this.hidden=true" width="120" height="40">
+      <h1>Controle Fiscal</h1>
+    </header>
+    <form id="form-login" class="cartao-login-corpo" novalidate>
+      <div class="campo">
+        <label for="login">Login</label>
+        <input id="login" name="login" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus>
+      </div>
+      <div class="campo">
+        <label for="senha">Senha</label>
+        <input id="senha" name="senha" type="password" autocomplete="current-password" required>
+      </div>
+      <p id="erro-login" class="mensagem-erro" role="alert" hidden></p>
+      <button type="submit" class="botao botao-primario botao-largo">Entrar</button>
+    </form>
+  </main>
+
+  <script type="module">
+    const form = document.getElementById("form-login");
+    const erro = document.getElementById("erro-login");
+    const botao = form.querySelector("button");
+
+    // Só volta para este mesmo site: o navegador resolve a URL (ignorando \t, \n, "\" etc.) e a origem é comparada.
+    // Navega pela URL absoluta: o caminho normalizado pode virar "//outro-site" (ex.: "/.//evil.com").
+    function destino() {
+      const volta = new URLSearchParams(location.search).get("volta");
+      if (!volta) return "/controle";
+      try {
+        const u = new URL(volta, location.origin);
+        return u.origin === location.origin ? u.href : "/controle";
+      } catch {
+        return "/controle";
+      }
+    }
+
+    function mostrarErro(texto) {
+      erro.textContent = texto;
+      erro.hidden = false;
+    }
+
+    form.addEventListener("submit", async (evento) => {
+      evento.preventDefault();
+      const login = form.login.value.trim();
+      const senha = form.senha.value;
+      if (!login || !senha) {
+        mostrarErro("Informe o login e a senha.");
+        (login ? form.senha : form.login).focus();
+        return;
+      }
+      erro.hidden = true;
+      botao.disabled = true;
+      botao.textContent = "Entrando…";
+      try {
+        const resposta = await fetch("/api/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ login, senha }),
+        });
+        if (resposta.ok) {
+          location.href = destino();
+          return;
+        }
+        const dados = await resposta.json().catch(() => ({}));
+        mostrarErro(resposta.status === 401 && typeof dados.detail === "string"
+          ? dados.detail : "Não foi possível entrar agora. Tente de novo.");
+        form.senha.select();
+      } catch {
+        mostrarErro("Sem conexão com o servidor. Confira a rede e tente de novo.");
+      }
+      botao.disabled = false;
+      botao.textContent = "Entrar";
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block conteudo %}
+<header class="cabecalho-pagina">
+  <h1>Importar/Exportar</h1>
+  <p>Resultado da última importação da planilha e exportações.</p>
+</header>
+<section class="estado-vazio">
+  <h2>O resumo da última importação aparece aqui.</h2>
+  <p>A planilha é importada pelo comando <code>python -m scripts.importar_planilha</code>; depois disso, o resumo fica disponível nesta tela, junto com os botões de exportação.</p>
+</section>
+{% endblock %}

@@ -1,0 +1,129 @@
+{% extends "base.html" %}
+{% block conteudo %}
+<header class="cabecalho-pagina">
+  <h1>Controle mensal</h1>
+  <p>Matriz de empresas × obrigações da competência e do regime escolhidos. Clique numa célula para abrir o lançamento.</p>
+</header>
+
+<form id="filtros" class="barra-filtros" role="search" aria-label="Filtros da matriz">
+  <div class="campo">
+    <label for="filtro-competencia">Competência</label>
+    <select id="filtro-competencia" name="competencia"></select>
+  </div>
+  <div class="campo">
+    <label for="filtro-regime">Regime</label>
+    <select id="filtro-regime" name="regime">
+      <option value="SIMPLES">Simples Nacional</option>
+      <option value="PRESUMIDO_REAL">Presumido/Real</option>
+    </select>
+  </div>
+  <div class="campo campo-busca">
+    <label for="filtro-empresa">Empresa</label>
+    <input id="filtro-empresa" name="q" type="search" placeholder="Nome ou CNPJ" autocomplete="off">
+  </div>
+  <div class="campo">
+    <label for="filtro-situacao">Situação</label>
+    <select id="filtro-situacao" name="situacao">
+      <option value="">Todas</option>
+      <option value="CONCLUIDO">Concluído</option>
+      <option value="SEM_MOVIMENTO">Sem movimento</option>
+      <option value="PENDENTE">Pendente</option>
+      <option value="AGUARDANDO_CLIENTE">Aguardando cliente</option>
+      <option value="ATRASADO">Atrasado</option>
+    </select>
+  </div>
+  <div class="campo">
+    <label for="filtro-responsavel">Responsável</label>
+    <select id="filtro-responsavel" name="responsavel">
+      <option value="">Todos</option>
+    </select>
+  </div>
+  <a id="botao-exportar" class="botao barra-filtros-acao" href="/api/exportar/matriz">Exportar</a>
+</form>
+
+<section id="matriz-area" class="matriz-area" aria-live="polite" aria-busy="true" data-usuario-id="{{ usuario.id }}">
+  <div id="matriz-vazia" class="estado-vazio" hidden></div>
+  <div class="matriz-rolagem">
+    <table id="matriz" class="matriz" aria-label="Matriz de empresas por obrigação"></table>
+  </div>
+  <p id="matriz-rodape" class="matriz-rodape">Carregando a matriz…</p>
+</section>
+
+{# Conteúdo do painel lateral (clonado pelo controle.js). data-preservar: o que foi digitado volta depois de um novo login. #}
+<template id="modelo-lancamento">
+  <div class="lancamento">
+    <header class="lancamento-cabecalho">
+      <p class="lancamento-contexto"></p>
+      <h2 class="lancamento-titulo"></h2>
+    </header>
+    <div class="lancamento-lista" hidden>
+      <p class="lancamento-lista-titulo">Lançamentos desta célula</p>
+      <ul></ul>
+    </div>
+    <p class="lancamento-aviso" hidden></p>
+    <form id="form-lancamento" class="form-lancamento" data-preservar novalidate>
+      <input type="hidden" name="_celula">
+      <input type="hidden" name="_carregado">
+      <div class="campo">
+        <label for="lanc-situacao">Situação</label>
+        <select id="lanc-situacao" name="situacao">
+          <option value="PENDENTE">Pendente</option>
+          <option value="AGUARDANDO_CLIENTE">Aguardando cliente</option>
+          <option value="CONCLUIDO">Concluído</option>
+          <option value="SEM_MOVIMENTO">Sem movimento</option>
+        </select>
+      </div>
+      <div class="form-linha">
+        <div class="campo">
+          <label for="lanc-data-conclusao">Data de conclusão</label>
+          <input id="lanc-data-conclusao" name="data_conclusao" type="date">
+        </div>
+        <div class="campo">
+          <label for="lanc-valor">Valor (R$)</label>
+          <input id="lanc-valor" name="valor" type="text" inputmode="decimal" placeholder="1.234,56" autocomplete="off" aria-describedby="erro-valor">
+          <p id="erro-valor" class="erro-campo" hidden></p>
+        </div>
+      </div>
+      <div class="form-linha">
+        <div class="campo">
+          <label for="lanc-data-envio">Data de envio</label>
+          <input id="lanc-data-envio" name="data_envio" type="date">
+        </div>
+        <div class="campo">
+          <label for="lanc-canal">Canal</label>
+          <select id="lanc-canal" name="canal" aria-describedby="erro-canal">
+            <option value="">(nenhum)</option>
+            <option value="EMAIL">E-mail</option>
+            <option value="WHATSAPP">WhatsApp</option>
+            <option value="EMAIL_WHATSAPP">E-mail e WhatsApp</option>
+            <option value="OUTRO">Outro</option>
+          </select>
+          <p id="erro-canal" class="erro-campo" hidden></p>
+        </div>
+      </div>
+      <div class="campo">
+        <label for="lanc-responsavel">Responsável</label>
+        <select id="lanc-responsavel" name="responsavel_id"></select>
+      </div>
+      <div class="campo">
+        <label for="lanc-observacao">Observação</label>
+        <textarea id="lanc-observacao" name="observacao" rows="3"></textarea>
+      </div>
+      <p class="lancamento-origem" hidden></p>
+      <div class="lancamento-acoes">
+        <button type="submit" class="botao botao-primario">Salvar</button>
+        <button type="button" class="botao" data-acao="nova">+ Nova atividade</button>
+        <button type="button" class="botao botao-perigo" data-acao="excluir">Excluir</button>
+      </div>
+      <div class="confirmar-exclusao" role="group" aria-label="Confirmar exclusão" hidden>
+        <p>Excluir este lançamento? Não dá para desfazer.</p>
+        <button type="button" class="botao botao-perigo-cheio" data-acao="confirmar-exclusao">Excluir lançamento</button>
+        <button type="button" class="botao" data-acao="cancelar-exclusao">Cancelar</button>
+      </div>
+    </form>
+  </div>
+</template>
+{% endblock %}
+{% block scripts %}
+<script type="module" src="/static/js/controle.js"></script>
+{% endblock %}
