@@ -291,7 +291,8 @@ export async function recarregarMatriz() {
     return;  // api.js já avisou
   }
   if (pedido !== pedidoMatriz) return;  // os filtros mudaram enquanto esta resposta vinha
-  const focoNaCelula = document.activeElement?.closest?.("#matriz td");
+  const focoNaCelula = document.activeElement?.closest?.("#matriz td[data-tipo]");
+  const foco = focoNaCelula && { empresa: focoNaCelula.dataset.empresa, tipo: focoNaCelula.dataset.tipo };
   const { scrollTop, scrollLeft } = rolagem;
   matriz = dados;
   for (const a of matriz.linhas.flatMap((l) => Object.values(l.celulas).flat())) {
@@ -300,9 +301,10 @@ export async function recarregarMatriz() {
   desenharMatriz();
   rolagem.scrollTop = scrollTop;
   rolagem.scrollLeft = scrollLeft;
-  const td = marcarSelecionada();
-  if (focoNaCelula && td) td.focus({ preventScroll: true });
-  if (aberto?.form.isConnected) desenharListaDoPainel();
+  marcarSelecionada();
+  // as células foram recriadas: devolve o foco do teclado à célula equivalente
+  if (foco) tabela.querySelector(`td[data-empresa="${foco.empresa}"][data-tipo="${foco.tipo}"]`)?.focus({ preventScroll: true });
+  if (aberto && ativo(aberto)) desenharListaDoPainel(aberto);
   area.setAttribute("aria-busy", "false");
 }
 
@@ -339,9 +341,11 @@ function valoresDoFormulario(form) {
 }
 
 // Registro da API no mesmo formato de valoresDoFormulario (o valor vem como texto "1234.50").
+// Observação importada pode ter "\r\n"; o <textarea> sempre devolve "\n".
 function normalizarCampo(campo, valor) {
   if (valor === undefined || valor === null || valor === "") return null;
-  return campo === "valor" ? Number(valor) : valor;
+  if (campo === "valor") return Number(valor);
+  return campo === "observacao" ? valor.replace(/\r\n/g, "\n") : valor;
 }
 
 function preencherFormulario(form, valores) {
@@ -355,9 +359,27 @@ function preencherFormulario(form, valores) {
   el.observacao.value = valores.observacao ?? "";
 }
 
-function carregar(registro) {
-  aberto.atividade = registro;
-  aberto.form.elements._carregado.value = registro ? JSON.stringify(registro) : "";
+function carregar(ctx, registro) {
+  ctx.atividade = registro;
+  ctx.form.elements._carregado.value = registro ? JSON.stringify(registro) : "";
+}
+
+// O painel `ctx` ainda é o que está na tela? (A pessoa pode abrir outra célula enquanto um pedido corre.)
+const ativo = (ctx) => aberto === ctx && ctx.form.isConnected;
+
+// Valores de um lançamento novo, antes de a pessoa digitar.
+const NOVO = () => ({ situacao: "PENDENTE", responsavel_id: USUARIO_ID });
+
+/** Há algo digitado no painel aberto que ainda não foi gravado? */
+function temAlteracoes() {
+  if (!aberto || !ativo(aberto)) return false;
+  const valores = valoresDoFormulario(aberto.form);
+  const base = aberto.atividade ?? NOVO();
+  return CAMPOS.some((c) => valores[c] !== normalizarCampo(c, base[c]));  // valor inválido (NaN) conta como alteração
+}
+
+function podeDescartar() {
+  return !temAlteracoes() || confirm("Há alterações não salvas neste lançamento. Descartar?");
 }
 
 function preencherResponsavelDoForm(form, registro) {
@@ -388,8 +410,8 @@ function validar(form, valores) {
   return !primeiro;
 }
 
-function desenharListaDoPainel() {
-  const { form, empresaId, tipoId } = aberto;
+function desenharListaDoPainel(ctx) {
+  const { form, empresaId, tipoId } = ctx;
   const painel = form.closest(".lancamento");
   const atividades = atividadesDa(empresaId, tipoId);
   const lista = painel.querySelector(".lancamento-lista");
@@ -398,17 +420,19 @@ function desenharListaDoPainel() {
     const botao = document.createElement("button");
     botao.type = "button";
     botao.className = "item-lancamento";
-    if (a.id === aberto.atividade?.id) botao.setAttribute("aria-current", "true");
+    if (a.id === ctx.atividade?.id) botao.setAttribute("aria-current", "true");
     botao.append(chipSituacao(a.situacao_exibida), ` ${i + 1}º · ${textoCurto(a) || "sem valor"}`);
     botao.title = resumoAtividade(a);
-    botao.addEventListener("click", () => mostrarLancamento(empresaId, tipoId, a));
+    botao.addEventListener("click", () => {
+      if (a.id !== ctx.atividade?.id && podeDescartar()) mostrarLancamento(empresaId, tipoId, a);
+    });
     const li = document.createElement("li");
     li.append(botao);
     return li;
   }));
 
   const aviso = painel.querySelector(".lancamento-aviso");
-  aviso.hidden = Boolean(aberto.atividade) || !atividades.length;
+  aviso.hidden = Boolean(ctx.atividade) || !atividades.length;
   aviso.textContent = atividades.length === 1
     ? "Já existe 1 lançamento desta obrigação neste mês. Este será mais um."
     : `Já existem ${atividades.length} lançamentos desta obrigação neste mês. Este será mais um.`;
@@ -420,13 +444,14 @@ function mostrarLancamento(empresaId, tipoId, atividade) {
   const tipo = tipoDo(tipoId);
   const conteudo = $("modelo-lancamento").content.cloneNode(true).firstElementChild;
   const form = conteudo.querySelector("form");
+  const ctx = { empresaId, tipoId, atividade: null, form };
   conteudo.querySelector(".lancamento-contexto").textContent =
     `${linha.empresa.razao_social} · ${rotuloCompetencia(matriz.competencia)}`;
   conteudo.querySelector(".lancamento-titulo").textContent = atividade
     ? tipo.nome : `${tipo.nome} · novo lançamento`;
   form.elements._celula.value = `${empresaId}:${tipoId}`;
   preencherResponsavelDoForm(form, atividade);
-  preencherFormulario(form, atividade ?? { situacao: "PENDENTE", responsavel_id: USUARIO_ID });
+  preencherFormulario(form, atividade ?? NOVO());
 
   const origem = conteudo.querySelector(".lancamento-origem");
   if (atividade && (atividade.responsavel_nome || atividade.origem_celula)) {
@@ -436,51 +461,53 @@ function mostrarLancamento(empresaId, tipoId, atividade) {
   }
   for (const acao of ["nova", "excluir"]) form.querySelector(`[data-acao="${acao}"]`).hidden = !atividade;
 
-  form.addEventListener("submit", (evento) => { evento.preventDefault(); salvar(); });
-  form.querySelector('[data-acao="nova"]').addEventListener("click", () => mostrarLancamento(empresaId, tipoId, null));
+  form.addEventListener("submit", (evento) => { evento.preventDefault(); salvar(ctx); });
+  form.querySelector('[data-acao="nova"]').addEventListener("click", () => {
+    if (podeDescartar()) mostrarLancamento(empresaId, tipoId, null);
+  });
   const confirmacao = form.querySelector(".confirmar-exclusao");
   form.querySelector('[data-acao="excluir"]').addEventListener("click", () => {
     confirmacao.hidden = false;
     confirmacao.querySelector('[data-acao="cancelar-exclusao"]').focus();
   });
   confirmacao.querySelector('[data-acao="cancelar-exclusao"]').addEventListener("click", () => { confirmacao.hidden = true; });
-  confirmacao.querySelector('[data-acao="confirmar-exclusao"]').addEventListener("click", excluir);
+  confirmacao.querySelector('[data-acao="confirmar-exclusao"]').addEventListener("click", () => excluir(ctx));
 
-  aberto = { empresaId, tipoId, atividade: null, form };
-  carregar(atividade);
+  aberto = ctx;
+  carregar(ctx, atividade);
   selecionada = { empresaId, tipoId };
   marcarSelecionada();
-  abrirPainelLateral(conteudo);
-  desenharListaDoPainel();
+  // ao fechar, o foco volta à célula selecionada (a original pode ter sido recriada por um recarregamento)
+  abrirPainelLateral(conteudo, { focoAoFechar: () => tabela.querySelector(".celula-selecionada") });
+  desenharListaDoPainel(ctx);
   return form;
 }
 
 function abrirCelula(td) {
   const empresaId = Number(td.dataset.empresa);
   const tipoId = Number(td.dataset.tipo);
+  const mesmaCelula = aberto && ativo(aberto) && aberto.empresaId === empresaId && aberto.tipoId === tipoId;
+  if (mesmaCelula || !podeDescartar()) return;
   mostrarLancamento(empresaId, tipoId, representante(atividadesDa(empresaId, tipoId)) ?? null);
 }
 
-function botaoSalvar() {
-  return aberto.form.querySelector('button[type="submit"]');
-}
-
-async function salvar() {
-  const { form } = aberto;
-  const valores = valoresDoFormulario(form);
-  if (!validar(form, valores)) return;
-  const botao = botaoSalvar();
+// Cada função abaixo recebe o painel (`ctx`) em que a pessoa clicou e, depois de cada `await`,
+// só mexe no formulário se esse painel ainda estiver aberto; senão, só atualiza a matriz.
+async function salvar(ctx) {
+  const valores = valoresDoFormulario(ctx.form);
+  if (!validar(ctx.form, valores)) return;
+  const botao = ctx.form.querySelector('button[type="submit"]');
   botao.disabled = true;
   try {
-    if (aberto.atividade) await enviarEdicao(valores);
-    else await criar(valores);
+    if (ctx.atividade) await enviarEdicao(ctx, valores);
+    else await criar(ctx, valores);
   } finally {
     botao.disabled = false;
   }
 }
 
-async function criar(valores) {
-  const corpo = { empresa_id: aberto.empresaId, competencia: matriz.competencia, tipo_obrigacao_id: aberto.tipoId };
+async function criar(ctx, valores) {
+  const corpo = { empresa_id: ctx.empresaId, competencia: matriz.competencia, tipo_obrigacao_id: ctx.tipoId };
   for (const campo of CAMPOS) if (valores[campo] !== null) corpo[campo] = valores[campo];
   let registro;
   try {
@@ -490,12 +517,12 @@ async function criar(valores) {
   }
   toast("sucesso", "Lançamento criado.");
   await recarregarMatriz();
-  mostrarLancamento(aberto.empresaId, aberto.tipoId, registro);
+  if (ativo(ctx)) mostrarLancamento(ctx.empresaId, ctx.tipoId, registro);
 }
 
 // Envia só os campos alterados: "de" = valor como foi carregado, "para" = valor do formulário.
-async function enviarEdicao(valores) {
-  const carregado = aberto.atividade;
+async function enviarEdicao(ctx, valores) {
+  const carregado = ctx.atividade;
   const alteracoes = {};
   for (const campo of CAMPOS) {
     if (valores[campo] !== normalizarCampo(campo, carregado[campo])) {
@@ -511,13 +538,18 @@ async function enviarEdicao(valores) {
   try {
     resposta = await api("PUT", `/api/atividades/${carregado.id}`, { version: carregado.version, alteracoes, vistos });
   } catch (erro) {
-    if (erro?.conflito) await resolverConflito(erro.conflito, valores);
-    else if (erro?.status === 404) await lancamentoSumiu();
+    if (erro?.conflito && ativo(ctx)) await resolverConflito(ctx, erro.conflito, valores);
+    else if (erro?.conflito) {
+      toast("aviso", `${erro.conflito.mensagem} Nada foi gravado.`);
+      await recarregarMatriz();
+    } else if (erro?.status === 404) await lancamentoSumiu(ctx);
     return;
   }
   const { registro, mesclados } = resposta;
-  carregar(registro);
-  preencherFormulario(aberto.form, registro);  // inclui o que outra pessoa mudou (mesclados)
+  if (ativo(ctx)) {
+    carregar(ctx, registro);
+    preencherFormulario(ctx.form, registro);  // inclui o que outra pessoa mudou (mesclados)
+  }
   toast("sucesso", "Salvo.");
   if (mesclados.length) {
     const campos = mesclados.map((c) => ROTULOS_CAMPOS[c] ?? c).join(", ");
@@ -532,30 +564,33 @@ async function enviarEdicao(valores) {
  * registro atual (nova version): fica o que ela digitou nos campos em que mudou algo e escolheu "meu"
  * (ou que não estavam em conflito), e o valor atual no resto. Salvar de novo então manda "de" = valor atual.
  */
-async function resolverConflito(detail, digitado) {
+async function resolverConflito(ctx, detail, digitado) {
   const escolhas = await mostrarConflito(detail, digitado, nomeParaConflito);
   if (!escolhas) {
     toast("aviso", "Nada foi gravado. O que você digitou continua no formulário.");
     return;
   }
-  const anterior = aberto.atividade;
+  const anterior = ctx.atividade;
   const atual = { ...anterior, ...detail.atual };  // detail.atual: campos editáveis + id + version
   const final = {};
   for (const campo of CAMPOS) {
     const mudou = digitado[campo] !== normalizarCampo(campo, anterior[campo]);
     final[campo] = mudou && escolhas[campo] !== "atual" ? digitado[campo] : atual[campo];
   }
-  carregar(atual);
-  preencherFormulario(aberto.form, final);
-  const valores = valoresDoFormulario(aberto.form);
+  carregar(ctx, atual);
+  preencherFormulario(ctx.form, final);
+  const valores = valoresDoFormulario(ctx.form);
   if (CAMPOS.every((c) => valores[c] === normalizarCampo(c, atual[c]))) {
     // Ficou tudo como está no servidor: só atualiza a tela.
     toast("info", "Mantidos os valores atuais. Nada mais a gravar.");
-    try { carregar(await api("GET", `/api/atividades/${atual.id}`)); } catch { /* api.js já avisou */ }
+    try {
+      const registro = await api("GET", `/api/atividades/${atual.id}`);
+      if (ativo(ctx)) carregar(ctx, registro);
+    } catch { /* api.js já avisou */ }
     await recarregarMatriz();
     return;
   }
-  await enviarEdicao(valores);  // pode dar novo conflito, se alguém gravou de novo nesse meio-tempo
+  await enviarEdicao(ctx, valores);  // pode dar novo conflito, se alguém gravou de novo nesse meio-tempo
 }
 
 function nomeParaConflito(campo, valor) {
@@ -564,14 +599,16 @@ function nomeParaConflito(campo, valor) {
 }
 
 // 404: outra pessoa excluiu o lançamento (api.js já mostrou "Este lançamento foi excluído.").
-async function lancamentoSumiu() {
-  fecharPainelLateral();
-  aberto = null;
+async function lancamentoSumiu(ctx) {
+  if (ativo(ctx)) {
+    fecharPainelLateral();
+    aberto = null;
+  }
   await recarregarMatriz();
 }
 
-async function excluir() {
-  const { form, atividade, empresaId, tipoId } = aberto;
+async function excluir(ctx) {
+  const { form, atividade, empresaId, tipoId } = ctx;
   const botao = form.querySelector('[data-acao="confirmar-exclusao"]');
   botao.disabled = true;
   try {
@@ -579,18 +616,19 @@ async function excluir() {
   } catch (erro) {
     botao.disabled = false;
     form.querySelector(".confirmar-exclusao").hidden = true;
-    if (erro?.status === 404) await lancamentoSumiu();
+    if (erro?.status === 404) await lancamentoSumiu(ctx);
     else if (erro?.conflito) {
       // Alguém alterou depois que o painel abriu: mostra o registro atual antes de deixar excluir.
       toast("aviso", `${erro.conflito.mensagem} Nada foi excluído; confira os dados atuais.`);
       await recarregarMatriz();
       const atual = atividadesDa(empresaId, tipoId).find((a) => a.id === atividade.id);
-      if (atual) mostrarLancamento(empresaId, tipoId, atual);
+      if (atual && ativo(ctx)) mostrarLancamento(empresaId, tipoId, atual);
     }
     return;
   }
   toast("sucesso", "Lançamento excluído.");
   await recarregarMatriz();
+  if (!ativo(ctx)) return;
   const restantes = atividadesDa(empresaId, tipoId);
   if (restantes.length) mostrarLancamento(empresaId, tipoId, representante(restantes));
   else {
@@ -622,7 +660,13 @@ function restaurarFormulario() {
 
 function ligarEventos() {
   for (const nome of ["competencia", "regime"]) {
+    let anterior = filtros[nome].value;
     filtros[nome].addEventListener("change", () => {
+      if (!podeDescartar()) {
+        filtros[nome].value = anterior;  // a pessoa preferiu continuar no lançamento
+        return;
+      }
+      anterior = filtros[nome].value;
       fecharPainelLateral();
       aberto = null;
       selecionada = null;

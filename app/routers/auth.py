@@ -37,3 +37,11 @@ def logout(request: Request):
 @router.get("/me")
 def me(usuario: Usuario = Depends(usuario_atual)):
     return {"id": usuario.id, "nome": usuario.nome, "login": usuario.login}
+
+
+@router.get("/usuarios", dependencies=[Depends(usuario_atual)])
+def listar_usuarios(db: Session = Depends(get_db)):
+    """Pessoas que podem ser responsáveis (ativas; sem o usuário técnico da importação)."""
+    consulta = (select(Usuario).where(Usuario.ativo.is_(True), Usuario.login != "importacao")
+                .order_by(Usuario.nome, Usuario.id))
+    return [{"id": u.id, "nome": u.nome, "login": u.login} for u in db.scalars(consulta)]

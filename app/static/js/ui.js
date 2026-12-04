@@ -122,13 +122,19 @@ function textoDoCampo(campo, valor, nomeDoValor) {
 
 let painel = null;
 let focoAnterior = null;
+let focoAoFechar = null;
 
 function fecharComEsc(evento) {
   if (evento.key === "Escape" && !document.querySelector("dialog[open]")) fecharPainelLateral();
 }
 
-/** Abre (ou troca o conteúdo de) o painel à direita da área de trabalho. Retorna o painel. */
-export function abrirPainelLateral(conteudo) {
+/**
+ * Abre (ou troca o conteúdo de) o painel à direita da área de trabalho. Retorna o painel.
+ * opcoes.focoAoFechar (opcional): () → elemento que recebe o foco ao fechar; sem ele (ou se ele
+ * não devolver nada), o foco volta para onde estava quando o painel abriu.
+ */
+export function abrirPainelLateral(conteudo, opcoes = {}) {
+  focoAoFechar = opcoes.focoAoFechar ?? null;
   if (!painel) {
     painel = document.createElement("aside");
     painel.className = "painel-lateral";
@@ -156,8 +162,10 @@ export function fecharPainelLateral() {
   painel.remove();
   painel = null;
   document.removeEventListener("keydown", fecharComEsc);
-  focoAnterior?.focus?.();
+  const destino = focoAoFechar?.() ?? focoAnterior;
+  if (destino?.isConnected) destino.focus();
   focoAnterior = null;
+  focoAoFechar = null;
 }
 
 // ---------- conflito de edição ----------

@@ -34,13 +34,37 @@ function traduzir(texto) {
   return limpo || "Dado inválido.";
 }
 
+// Mensagem do Pydantic: as nossas (ValueError, "Value error, ...") já são pt-BR; outra sem tradução
+// conhecida ficaria em inglês na tela, então vira um texto genérico.
+function traduzirPydantic(texto) {
+  const original = String(texto ?? "");
+  const traduzido = traduzir(original);
+  return traduzido !== original || original.startsWith("Value error, ") ? traduzido : "Dado inválido.";
+}
+
+// Respostas padrão do FastAPI/Starlette (detail = frase HTTP em inglês, ex.: "Not Found") → pt-BR.
+const MENSAGENS_STATUS = {
+  400: "Pedido inválido.",
+  401: "Sessão expirada. Entre novamente.",
+  403: "Você não tem permissão para esta operação.",
+  404: "Registro não encontrado.",
+  405: "Operação não permitida.",
+  409: "O registro mudou. Recarregue e tente de novo.",
+  413: "Arquivo grande demais.",
+  422: "Dados inválidos.",
+  429: "Muitas tentativas. Aguarde um pouco e tente de novo.",
+};
+const FRASES_HTTP = new Set(["Bad Request", "Unauthorized", "Forbidden", "Not Found", "Method Not Allowed",
+  "Conflict", "Payload Too Large", "Content Too Large", "Unprocessable Entity", "Unprocessable Content",
+  "Too Many Requests", "Internal Server Error"]);
+
 // O 422 vem em dois formatos: das rotas ({campo, mensagem} ou texto) e do Pydantic ({loc, msg, ...}).
 function mensagensDe422(detail) {
   if (!Array.isArray(detail)) return [traduzir(detail)];
   return detail.map((item) => {
     const campo = item.campo ?? [...(item.loc ?? [])].reverse().find((parte) => typeof parte === "string");
     const rotulo = ROTULOS_CAMPOS[String(campo ?? "").split(".")[0]];
-    const mensagem = traduzir(item.mensagem ?? item.msg);
+    const mensagem = item.mensagem !== undefined ? traduzir(item.mensagem) : traduzirPydantic(item.msg);
     return rotulo ? `${rotulo}: ${mensagem}` : mensagem;
   });
 }
@@ -110,10 +134,11 @@ export async function api(metodo, url, corpo) {
     throw { conflito: detail };
   }
 
+  const padraoHttp = typeof detail === "string" && (FRASES_HTTP.has(detail) || detail === resposta.statusText);
   let mensagens;
-  if (status === 422) mensagens = mensagensDe422(detail);
-  else if (typeof detail === "string" && status < 500 && detail !== "Not Found") mensagens = [detail];
-  else if (status === 404) mensagens = ["Registro não encontrado."];
+  if (status === 422 && !padraoHttp) mensagens = mensagensDe422(detail);
+  else if (typeof detail === "string" && status < 500 && !padraoHttp) mensagens = [detail];
+  else if (status < 500) mensagens = [MENSAGENS_STATUS[status] ?? `Pedido recusado pelo servidor (código ${status}).`];
   else mensagens = [`Erro no servidor (código ${status}). Tente de novo; se continuar, avise o suporte.`];
   const mensagem = mensagens.join("\n");
   toast(status === 409 ? "aviso" : "erro", mensagem);

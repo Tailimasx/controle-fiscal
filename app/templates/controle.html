@@ -41,12 +41,12 @@
   <a id="botao-exportar" class="botao barra-filtros-acao" href="/api/exportar/matriz">Exportar</a>
 </form>
 
-<section id="matriz-area" class="matriz-area" aria-live="polite" aria-busy="true" data-usuario-id="{{ usuario.id }}">
+<section id="matriz-area" class="matriz-area" aria-busy="true" data-usuario-id="{{ usuario.id }}">
   <div id="matriz-vazia" class="estado-vazio" hidden></div>
   <div class="matriz-rolagem">
     <table id="matriz" class="matriz" aria-label="Matriz de empresas por obrigação"></table>
   </div>
-  <p id="matriz-rodape" class="matriz-rodape">Carregando a matriz…</p>
+  <p id="matriz-rodape" class="matriz-rodape" aria-live="polite">Carregando a matriz…</p>
 </section>
 
 {# Conteúdo do painel lateral (clonado pelo controle.js). data-preservar: o que foi digitado volta depois de um novo login. #}

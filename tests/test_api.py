@@ -80,6 +80,18 @@ def test_usuario_importacao_nao_loga(client, cenario):
     assert client.post("/api/login", json={"login": "importacao", "senha": "segredo"}).status_code == 401
 
 
+def test_listar_usuarios_so_ativos_sem_tecnico(client, db, cenario):
+    assert client.get("/api/usuarios").status_code == 401
+    # mesmo ativo por engano, o usuário técnico não aparece como responsável
+    db.query(Usuario).filter_by(login="importacao").update({"ativo": True})
+    db.add(Usuario(nome="Carla", login="carla", senha_hash=HASH, ativo=False))
+    db.commit()
+    assert client.post("/api/login", json={"login": "ana", "senha": "segredo"}).status_code == 200
+    assert client.get("/api/usuarios").json() == [
+        {"id": cenario["ana"], "nome": "Ana", "login": "ana"},
+        {"id": cenario["bia"], "nome": "Bia", "login": "bia"}]
+
+
 # ---------- atividades ----------
 
 def test_criar_atividade_registra_responsavel(logado, db, cenario):
