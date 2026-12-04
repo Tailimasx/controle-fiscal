@@ -6,7 +6,7 @@
   <title>{{ titulo }} · Controle Fiscal</title>
   <link rel="stylesheet" href="/static/css/app.css">
 </head>
-<body class="app">
+<body class="app" data-usuario-id="{{ usuario.id }}">
   <a class="pular" href="#conteudo">Pular para o conteúdo</a>
 
   <header class="barra-topo">
@@ -17,6 +17,7 @@
     <div id="indicador-conexao" class="indicador-conexao" data-estado="neutro" role="status">
       <span class="indicador-bolinha" aria-hidden="true"></span>
       <span class="indicador-texto">Conectando…</span>
+      <span class="indicador-hora" aria-hidden="true"></span>
     </div>
     <div class="usuario">
       <span class="usuario-nome">{{ usuario.nome }}</span>
@@ -36,6 +37,7 @@
     {% block conteudo %}{% endblock %}
   </main>
 
+  <script type="module" src="/static/js/eventos.js"></script>
   <script type="module">
     import { api } from "/static/js/api.js";
     const sair = document.getElementById("botao-sair");

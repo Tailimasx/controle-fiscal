@@ -28,6 +28,9 @@ export const ROTULOS_CAMPOS = {
   cnpj: "CNPJ",
   municipio: "Município",
   insc_estadual: "Inscrição estadual",
+  insc_municipal: "Inscrição municipal",
+  perfil: "Perfil",
+  anexo: "Anexo",
   ativo: "Ativa",
   dia_vencimento: "Dia de vencimento",
 };
@@ -91,10 +94,24 @@ export function formatarData(valor) {
   return data.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
-function formatarHora(iso) {
+/** Data e hora ISO → "14:32" (hora local). */
+export function formatarHora(iso) {
   const data = new Date(iso);
   return Number.isNaN(data.getTime()) ? "" : data.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 }
+
+/** Máscara de CNPJ enquanto se digita: "111111110001" → "11.111.111/0001". Só os 14 primeiros dígitos valem. */
+export function mascararCnpj(valor) {
+  return String(valor ?? "").replace(/\D/g, "").slice(0, 14)
+    .replace(/^(\d{2})(\d)/, "$1.$2").replace(/^(\d{2})\.(\d{3})(\d)/, "$1.$2.$3")
+    .replace(/\.(\d{3})(\d)/, ".$1/$2").replace(/(\d{4})(\d)/, "$1-$2");
+}
+
+/** CNPJ guardado (só dígitos) → "11.111.111/0001-11"; vazio → ""; se não tem 14 dígitos, o texto como veio. */
+export const formatarCnpj = (valor) => (String(valor ?? "").replace(/\D/g, "").length === 14 ? mascararCnpj(valor) : String(valor ?? ""));
+
+/** "2026-11" → "11/2026". */
+export const rotuloCompetencia = (c) => `${c.slice(5, 7)}/${c.slice(0, 4)}`;
 
 /** Chip colorido da situação exibida (inclui ATRASADO, calculado pela API). */
 export function chipSituacao(situacaoExibida) {
@@ -118,11 +135,23 @@ function textoDoCampo(campo, valor, nomeDoValor) {
   return String(valor);
 }
 
+// ---------- formulários ----------
+
+/** Mostra (ou, com mensagem vazia, limpa) o erro de um campo: `<p id="erro-campo">` junto dele. */
+export function mostrarErroCampo(form, campo, mensagem) {
+  const entrada = form.elements[campo];
+  const erro = form.querySelector(`#erro-${campo}`);
+  entrada.setAttribute("aria-invalid", String(Boolean(mensagem)));
+  erro.textContent = mensagem ?? "";
+  erro.hidden = !mensagem;
+}
+
 // ---------- painel lateral ----------
 
 let painel = null;
 let focoAnterior = null;
 let focoAoFechar = null;
+let aoFechar = null;
 
 function fecharComEsc(evento) {
   if (evento.key === "Escape" && !document.querySelector("dialog[open]")) fecharPainelLateral();
@@ -132,9 +161,11 @@ function fecharComEsc(evento) {
  * Abre (ou troca o conteúdo de) o painel à direita da área de trabalho. Retorna o painel.
  * opcoes.focoAoFechar (opcional): () → elemento que recebe o foco ao fechar; sem ele (ou se ele
  * não devolver nada), o foco volta para onde estava quando o painel abriu.
+ * opcoes.aoFechar (opcional): () → chamado quando o painel fecha (não ao trocar o conteúdo).
  */
 export function abrirPainelLateral(conteudo, opcoes = {}) {
   focoAoFechar = opcoes.focoAoFechar ?? null;
+  aoFechar = opcoes.aoFechar ?? null;
   if (!painel) {
     painel = document.createElement("aside");
     painel.className = "painel-lateral";
@@ -166,6 +197,9 @@ export function fecharPainelLateral() {
   if (destino?.isConnected) destino.focus();
   focoAnterior = null;
   focoAoFechar = null;
+  const avisar = aoFechar;
+  aoFechar = null;
+  avisar?.();
 }
 
 // ---------- conflito de edição ----------

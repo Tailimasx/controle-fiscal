@@ -2,10 +2,28 @@
 {% block conteudo %}
 <header class="cabecalho-pagina">
   <h1>Importar/Exportar</h1>
-  <p>Resultado da última importação da planilha e exportações.</p>
+  <p>Carga inicial da planilha de referência e exportação dos dados.</p>
 </header>
-<section class="estado-vazio">
-  <h2>O resumo da última importação aparece aqui.</h2>
-  <p>A planilha é importada pelo comando <code>python -m scripts.importar_planilha</code>; depois disso, o resumo fica disponível nesta tela, junto com os botões de exportação.</p>
+
+<section id="importacao" class="bloco-tela" data-admin="{{ 'sim' if usuario.admin else 'nao' }}" aria-busy="true">
+  <h2>Planilha de referência</h2>
+  <p id="importacao-mensagem" role="status">Carregando…</p>
+  <form id="form-envio" class="acoes" hidden>
+    <input id="arquivo" name="arquivo" type="file" accept=".xlsx" aria-label="Arquivo da planilha (.xlsx)">
+    <button id="botao-enviar" type="submit" class="botao botao-primario">Enviar planilha (.xlsx)</button>
+  </form>
+  <pre id="importacao-resumo" class="resumo-importacao" tabindex="0" aria-label="Resumo da última importação" hidden></pre>
 </section>
+
+<section class="bloco-tela">
+  <h2>Exportar</h2>
+  <div class="acoes">
+    <a class="botao" href="/api/exportar/completa">Exportar planilha completa (.xlsx)</a>
+    <a class="botao" href="/api/exportar/lancamentos?formato=xlsx">Exportar lançamentos (.xlsx)</a>
+    <a class="botao" href="/api/exportar/lancamentos?formato=csv">Exportar lançamentos (.csv)</a>
+  </div>
+</section>
+{% endblock %}
+{% block scripts %}
+<script type="module" src="/static/js/importar.js"></script>
 {% endblock %}

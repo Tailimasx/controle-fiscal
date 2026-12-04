@@ -51,7 +51,45 @@ def test_controle_carrega_script_e_elementos(logado):
     assert "data-preservar" in texto
 
 
+# Cada tela carrega o próprio JS e traz os elementos que ele usa.
+ELEMENTOS_DAS_TELAS = {
+    "/lancamentos": ("lancamentos.js", ("filtros", "filtro-competencia", "filtro-regime", "filtro-q", "filtro-tipo",
+                                        "filtro-situacao", "filtro-responsavel", "filtro-canal", "lista", "lista-total",
+                                        "pagina-anterior", "pagina-proxima", "exportar-xlsx", "exportar-csv",
+                                        "modelo-lancamento", "form-lancamento")),
+    "/empresas": ("empresas.js", ("filtro-q", "filtro-regime", "filtro-ativo", "nova-empresa", "lista", "lista-total",
+                                  "modelo-empresa", "form-empresa")),
+    "/obrigacoes": ("obrigacoes.js", ("filtro-regime", "lista")),
+    "/painel": ("painel.js", ("filtro-competencia", "filtro-regime", "cartoes", "por-responsavel")),
+}
+
+
+@pytest.mark.parametrize("rota", ELEMENTOS_DAS_TELAS)
+def test_telas_carregam_script_e_elementos(logado, rota):
+    script, ids = ELEMENTOS_DAS_TELAS[rota]
+    texto = logado.get(rota).text
+    assert f'<script type="module" src="/static/js/{script}">' in texto
+    for id_ in ids:
+        assert f'id="{id_}"' in texto, id_
+
+
+def test_formulario_do_lancamento_e_compartilhado(logado):
+    # o mesmo formulário nas duas telas; "+ Nova atividade" só existe na célula do controle mensal
+    assert 'data-acao="nova"' in logado.get("/controle").text
+    assert 'data-acao="nova"' not in logado.get("/lancamentos").text
+    assert 'name="responsavel_id"' in logado.get("/lancamentos").text
+
+
+def test_obrigacoes_explica_o_vencimento(logado):
+    texto = logado.get("/obrigacoes").text
+    assert "O dia de vencimento é o dia do mês seguinte à competência." in texto
+    assert "Sem dia definido, a obrigação nunca aparece como atrasada." in texto
+
+
 def test_arquivos_estaticos(client):
     # a logo fica fora do Git (.gitignore): não entra aqui
-    for caminho in ("/static/css/app.css", "/static/js/api.js", "/static/js/ui.js", "/static/js/controle.js"):
+    for caminho in ("/static/css/app.css", "/static/js/api.js", "/static/js/ui.js", "/static/js/eventos.js",
+                    "/static/js/atualizacao.js", "/static/js/edicao.js", "/static/js/lancamento.js",
+                    "/static/js/controle.js", "/static/js/lancamentos.js", "/static/js/empresas.js",
+                    "/static/js/obrigacoes.js", "/static/js/painel.js"):
         assert client.get(caminho).status_code == 200, caminho

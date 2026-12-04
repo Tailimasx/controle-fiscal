@@ -2,10 +2,39 @@
 {% block conteudo %}
 <header class="cabecalho-pagina">
   <h1>Painel</h1>
-  <p>Totais da competência atual por situação e por responsável.</p>
+  <p>Totais de lançamentos por situação na competência escolhida. Clique num cartão para ver os lançamentos.</p>
 </header>
-<section class="estado-vazio">
-  <h2>Os totais do mês aparecem aqui.</h2>
-  <p>Contagem de obrigações concluídas, pendentes, atrasadas e sem movimento, por situação e por responsável.</p>
+
+<form id="filtros" class="barra-filtros" role="search" aria-label="Filtros do painel">
+  <div class="campo">
+    <label for="filtro-competencia">Competência</label>
+    <select id="filtro-competencia" name="competencia"></select>
+  </div>
+  <div class="campo">
+    <label for="filtro-regime">Regime</label>
+    <select id="filtro-regime" name="regime">
+      <option value="">Todos</option>
+      <option value="SIMPLES">Simples Nacional</option>
+      <option value="PRESUMIDO_REAL">Presumido/Real</option>
+    </select>
+  </div>
+</form>
+
+<section id="painel-area" class="painel-area" aria-busy="true">
+  <div id="painel-vazio" class="estado-vazio" hidden></div>
+  <div id="painel-conteudo">
+    <ul id="cartoes" class="cartoes" aria-label="Total por situação"></ul>
+    <h2 class="titulo-secao">Por responsável</h2>
+    <div class="lista-rolagem">
+      <table id="por-responsavel" class="tabela tabela-lista" aria-label="Lançamentos por responsável e situação">
+        <thead></thead>
+        <tbody></tbody>
+        <tfoot></tfoot>
+      </table>
+    </div>
+  </div>
 </section>
+{% endblock %}
+{% block scripts %}
+<script type="module" src="/static/js/painel.js"></script>
 {% endblock %}

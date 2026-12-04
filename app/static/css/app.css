@@ -95,7 +95,9 @@ body.app {
 }
 .indicador-bolinha { width: 8px; height: 8px; border-radius: 50%; background: var(--cor-sem-movimento); }
 .indicador-conexao[data-estado="conectado"] .indicador-bolinha { background: var(--cor-concluido); }
+.indicador-conexao[data-estado="reconectando"] .indicador-bolinha { background: var(--cor-pendente); }
 .indicador-conexao[data-estado="desconectado"] .indicador-bolinha { background: var(--cor-atrasado); }
+.indicador-hora:not(:empty)::before { content: "·"; margin-right: 8px; }
 
 .usuario { margin-left: auto; display: flex; align-items: center; gap: 12px; }
 .usuario-nome { color: var(--cor-texto-sobre-marinho); white-space: nowrap; }
@@ -314,7 +316,7 @@ input[aria-invalid="true"], select[aria-invalid="true"] { border-color: var(--co
 .matriz thead .coluna-empresa { z-index: 3; background: var(--cor-fundo); }   /* canto: acima das duas */
 .matriz tr.zebra > * { background: var(--cor-fundo); }
 
-.celula { min-width: 76px; cursor: pointer; font-weight: 600; transition: background-color var(--transicao); }
+.celula { position: relative; min-width: 76px; cursor: pointer; font-weight: 600; transition: background-color var(--transicao); }
 .celula-conteudo { display: flex; align-items: center; gap: 4px; }
 .celula-conteudo > :first-child { flex: 1; text-align: right; }
 .celula-canal { font-weight: 400; }
@@ -331,6 +333,14 @@ input[aria-invalid="true"], select[aria-invalid="true"] { border-color: var(--co
 .celula:hover { box-shadow: inset 0 0 0 1px var(--cor-azul-claro); }
 .celula:focus-visible { outline: 2px solid var(--cor-azul-claro); outline-offset: -2px; }
 .celula-selecionada, .celula-selecionada:hover { box-shadow: inset 0 0 0 2px var(--cor-azul); }
+/* mudança feita por outra pessoa agora há pouco (2 s) */
+.celula-destaque, .celula-destaque:hover { box-shadow: inset 0 0 0 2px var(--cor-azul-claro); }
+/* aviso "em uso": iniciais de quem está com o painel desta célula aberto */
+.celula-presenca {
+  position: absolute; top: 1px; left: 1px;
+  padding: 0 3px; font-size: 9px; font-weight: 600; line-height: 12px;
+  color: var(--cor-branco); background: var(--cor-azul); border-radius: 3px;
+}
 
 .matriz-rodape { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--cor-texto-secundario); }
 .rodape-empresas { font-weight: 600; color: var(--cor-texto); margin-right: 4px; }
@@ -355,7 +365,7 @@ input[aria-invalid="true"], select[aria-invalid="true"] { border-color: var(--co
   border: 1px solid var(--cor-pendente); border-radius: var(--raio);
 }
 .form-lancamento { display: grid; gap: 12px; }
-.form-linha { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.form-linha { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
 .form-lancamento input, .form-lancamento select, .form-lancamento textarea { width: 100%; }
 .erro-campo { font-size: 12px; color: var(--cor-atrasado-texto); }
 .lancamento-origem { font-size: 12px; color: var(--cor-texto-secundario); }
@@ -406,3 +416,77 @@ body.pagina-login { display: grid; place-items: center; min-height: 100vh; paddi
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ---------- Importar/Exportar ---------- */
+.bloco-tela { display: grid; gap: 10px; justify-items: start; max-width: 90ch; }
+.bloco-tela h2 { font-size: 14px; font-weight: 600; }
+.bloco-tela .acoes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.bloco-tela a.botao { text-decoration: none; }
+.resumo-importacao {
+  width: 100%; max-height: 50vh; overflow: auto; margin: 0; padding: 12px;
+  font: 12px/1.5 Consolas, "Courier New", monospace; white-space: pre-wrap;
+  color: var(--cor-texto); background: var(--cor-branco);
+  border: 1px solid var(--cor-borda); border-radius: var(--raio);
+}
+
+
+/* ---------- telas de lista: Lançamentos, Empresas, Obrigações e Painel ---------- */
+.lista-area { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.lista-rolagem {
+  flex: 1 1 auto; min-height: 160px;
+  overflow: auto;   /* o cabeçalho gruda aqui (sticky) */
+  background: var(--cor-branco);
+  border: 1px solid var(--cor-borda); border-radius: var(--raio);
+}
+.tabela-lista { font-size: 12px; }
+.tabela-lista td { white-space: nowrap; }
+.tabela-lista thead th { position: sticky; top: 0; z-index: 1; border-bottom-color: var(--cor-borda-forte); white-space: nowrap; }
+.tabela-lista tbody tr[data-id] { cursor: pointer; }
+.tabela-lista tbody tr[data-id]:hover { background: var(--cor-azul-suave); }
+.tabela-lista tbody tr:focus-visible { outline: 2px solid var(--cor-azul-claro); outline-offset: -2px; }
+.tabela-lista tbody tr.linha-selecionada { background: var(--cor-azul-suave); box-shadow: inset 3px 0 0 var(--cor-azul); }
+.tabela-lista tbody tr.linha-inativa { color: var(--cor-texto-secundario); }
+.tabela-lista .numero, .tabela-lista th.numero { text-align: right; }
+.tabela-lista tfoot th, .tabela-lista tfoot td { font-weight: 600; background: var(--cor-fundo); border-top: 1px solid var(--cor-borda-forte); }
+.celula-empresa { max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.celula-observacao { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* cabeçalho que ordena: o botão parece o texto do cabeçalho, com a seta da direção */
+.ordenar {
+  display: inline-flex; align-items: center; gap: 4px; padding: 0;
+  font: inherit; font-weight: 600; color: inherit; background: none; border: 0; cursor: pointer;
+}
+.ordenar:hover { color: var(--cor-texto); }
+th[aria-sort="ascending"] .ordenar::after { content: "▲"; font-size: 9px; }
+th[aria-sort="descending"] .ordenar::after { content: "▼"; font-size: 9px; }
+.paginacao { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--cor-texto-secundario); }
+#lista-total { margin-right: auto; font-weight: 600; color: var(--cor-texto); }
+.nota-tela { max-width: 80ch; color: var(--cor-texto-secundario); }
+
+/* Empresas: lançamentos dentro do painel */
+.empresa-lancamentos { display: grid; gap: 8px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--cor-borda); }
+.empresa-lancamentos h3 { font-size: 13px; font-weight: 600; }
+.empresa-lancamentos-vazio { color: var(--cor-texto-secundario); }
+
+/* Obrigações */
+.lista-obrigacoes { max-width: 640px; }
+.entrada-dia { width: 72px; }
+.lista-obrigacoes input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--cor-azul); }
+
+/* Painel: cartões por situação (mesmas cores dos chips) e tabela por responsável */
+.painel-area { display: grid; gap: 16px; align-content: start; }
+.painel-area > #painel-conteudo { display: grid; gap: 16px; }
+.painel-area .lista-rolagem { max-width: 900px; }
+.titulo-secao { font-size: 14px; font-weight: 600; }
+.cartoes { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+.cartao {
+  display: grid; gap: 2px; padding: 12px 14px; text-decoration: none;
+  border: 1px solid; border-left-width: 4px; border-radius: var(--raio);
+  transition: box-shadow var(--transicao);
+}
+.cartao:hover { box-shadow: 0 2px 8px var(--cor-sombra); }
+.cartao-numero { font-size: 28px; font-weight: 600; line-height: 1.1; }
+.cartao-rotulo { font-weight: 600; }
+.cartao-concluido { color: var(--cor-concluido-texto); background: var(--cor-concluido-fundo); border-color: var(--cor-concluido); }
+.cartao-pendente { color: var(--cor-pendente-texto); background: var(--cor-pendente-fundo); border-color: var(--cor-pendente); }
+.cartao-atrasado { color: var(--cor-atrasado-texto); background: var(--cor-atrasado-fundo); border-color: var(--cor-atrasado); }
+.cartao-sem-movimento { color: var(--cor-sem-movimento-texto); background: var(--cor-sem-movimento-fundo); border-color: var(--cor-sem-movimento); }

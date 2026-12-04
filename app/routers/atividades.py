@@ -19,9 +19,9 @@ router = APIRouter(prefix="/api/atividades", tags=["atividades"], dependencies=[
 MSG_INTEGRIDADE = "Não foi possível gravar: o lançamento mudou. Recarregue e tente de novo."
 
 
-def _publicar(acao: str, id: int, version: int | None, por: str, competencia: date | None) -> None:
+def _publicar(acao: str, id: int, version: int | None, por: str, por_id: int, competencia: date | None) -> None:
     broadcaster.publicar(montar_evento("atividade", id, acao, version, por,
-                                       competencia_texto(competencia) if competencia else None))
+                                       competencia_texto(competencia) if competencia else None, por_id))
 
 
 @router.get("")
@@ -40,7 +40,7 @@ def obter(id: int, db: Session = Depends(get_db)):
 
 @router.post("", status_code=201)
 def criar(corpo: AtividadeEntrada, db: Session = Depends(get_db), usuario: Usuario = Depends(usuario_atual)):
-    por = usuario.nome
+    por, por_id = usuario.nome, usuario.id
     responsavel_id = corpo.responsavel_id or usuario.id
     for modelo, id_, campo in ((Empresa, corpo.empresa_id, "empresa_id"),
                                (TipoObrigacao, corpo.tipo_obrigacao_id, "tipo_obrigacao_id"),
@@ -52,14 +52,14 @@ def criar(corpo: AtividadeEntrada, db: Session = Depends(get_db), usuario: Usuar
                           atualizado_por=usuario.id)  # origem fica MANUAL (padrão do modelo)
     db.add(atividade)
     db.commit()
-    _publicar("criado", atividade.id, atividade.version, por, atividade.competencia)
+    _publicar("criado", atividade.id, atividade.version, por, por_id, atividade.competencia)
     return buscar_atividade(db, atividade.id)
 
 
 @router.put("/{id}")
 def editar(id: int, corpo: EdicaoEntrada, db: Session = Depends(get_db),
            usuario: Usuario = Depends(usuario_atual)):
-    por = usuario.nome
+    por, por_id = usuario.nome, usuario.id
     alteracoes, vistos = validar_edicao(Atividade, corpo)
     atual = db.get(Atividade, id)  # leitura sem trava, só para validar o estado final
     if atual is not None and ({"data_envio", "canal"} & alteracoes.keys()):
@@ -70,15 +70,15 @@ def editar(id: int, corpo: EdicaoEntrada, db: Session = Depends(get_db),
             and db.get(Usuario, alteracoes["responsavel_id"][1]) is None:
         raise HTTPException(422, [{"campo": "responsavel_id", "mensagem": "Registro não encontrado."}])
     resultado = executar_edicao(db, Atividade, id, corpo.version, alteracoes, vistos, usuario, MSG_INTEGRIDADE)
-    _publicar("alterado", id, resultado.registro.version, por, resultado.registro.competencia)
+    _publicar("alterado", id, resultado.registro.version, por, por_id, resultado.registro.competencia)
     return {"registro": buscar_atividade(db, id), "mesclados": resultado.mesclados}
 
 
 @router.delete("/{id}")
 def excluir(id: int, version: int, db: Session = Depends(get_db), usuario: Usuario = Depends(usuario_atual)):
-    por = usuario.nome
+    por, por_id = usuario.nome, usuario.id
     existente = db.get(Atividade, id)
     competencia = existente.competencia if existente else None  # o serviço devolve só os campos editáveis
     executar_exclusao(db, Atividade, id, version, usuario, MSG_INTEGRIDADE)
-    _publicar("excluido", id, None, por, competencia)
+    _publicar("excluido", id, None, por, por_id, competencia)
     return Response(status_code=204)

@@ -27,7 +27,7 @@ def listar(regime: Regime | None = None, db: Session = Depends(get_db)):
 
 @router.put("/{id}")
 def editar(id: int, corpo: TipoEdicao, db: Session = Depends(get_db), usuario: Usuario = Depends(usuario_atual)):
-    por = usuario.nome
+    por, por_id = usuario.nome, usuario.id
     tipo = db.get(TipoObrigacao, id)
     if tipo is None:
         raise HTTPException(404, "Tipo de obrigação não encontrado.")
@@ -35,5 +35,5 @@ def editar(id: int, corpo: TipoEdicao, db: Session = Depends(get_db), usuario: U
     for campo in corpo.model_fields_set:
         setattr(tipo, campo, getattr(corpo, campo))
     db.commit()
-    broadcaster.publicar(montar_evento("tipo", id, "alterado", None, por))
+    broadcaster.publicar(montar_evento("tipo", id, "alterado", None, por, por_id=por_id))
     return _tipo_dict(tipo)

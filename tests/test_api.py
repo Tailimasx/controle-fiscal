@@ -65,7 +65,7 @@ def test_sem_login_401(client):
 def test_login_ok_e_me(client, cenario):
     resposta = client.post("/api/login", json={"login": "ana", "senha": "segredo"})
     assert resposta.status_code == 200
-    assert client.get("/api/me").json() == {"id": cenario["ana"], "nome": "Ana", "login": "ana"}
+    assert client.get("/api/me").json() == {"id": cenario["ana"], "nome": "Ana", "login": "ana", "admin": False}
     client.post("/api/logout")
     assert client.get("/api/me").status_code == 401
 
@@ -100,7 +100,8 @@ def test_criar_atividade_registra_responsavel(logado, db, cenario):
     assert resposta.status_code == 201
     item = resposta.json()
     assert item["origem"] == "MANUAL" and item["situacao"] == "PENDENTE"
-    assert item["empresa_nome"] == "ALFA LTDA" and item["tipo_nome"] == "DAS"
+    assert item["empresa_nome"] == "ALFA LTDA" and item["empresa_cnpj"] == "11111111000111" and item["tipo_nome"] == "DAS"
+    assert item["regime"] == "SIMPLES"
     assert item["responsavel_nome"] == "Ana" and item["competencia"] == "2026-11"
     registro = db.get(Atividade, item["id"])
     assert registro.criado_por == cenario["ana"] == registro.responsavel_id == registro.atualizado_por
@@ -232,6 +233,7 @@ def test_evento_publicado_apos_gravar(logado, db, cenario, monkeypatch):
     evento = eventos[0]
     assert evento["acao"] == "alterado" and evento["entidade"] == "atividade" and evento["id"] == id_
     assert evento["version"] == 2 and evento["por"] == "Ana" and evento["competencia"] == "2026-11"
+    assert evento["por_id"] == cenario["ana"]
     assert evento["em"]
 
 
@@ -262,6 +264,10 @@ def test_empresas_crud(logado, db, cenario):
     assert logado.put(f"/api/empresas/{nova['id']}", json=corpo).status_code == 409
     assert logado.delete(f"/api/empresas/{nova['id']}", params={"version": 1}).status_code == 409  # versão velha
     assert logado.delete(f"/api/empresas/{nova['id']}", params={"version": 2}).status_code == 204
+    # já excluída: a mensagem fala da empresa, não de lançamento
+    for resposta in (logado.put(f"/api/empresas/{nova['id']}", json=corpo),
+                     logado.delete(f"/api/empresas/{nova['id']}", params={"version": 2})):
+        assert resposta.status_code == 404 and resposta.json() == {"detail": "Esta empresa foi excluída."}
 
 
 def test_excluir_empresa_com_lancamentos_409(logado, db, cenario):
@@ -315,12 +321,48 @@ def test_matriz_celulas_ordem_e_totais(logado, db, cenario):
     corpo = logado.get("/api/matriz", params={"competencia": "2026-11", "regime": "SIMPLES"}).json()
     assert corpo["aberta"] is True
     assert [l["empresa"]["razao_social"] for l in corpo["linhas"]] == ["EMPRESA 0", "ALFA LTDA"]
+    assert corpo["linhas"][1]["empresa"]["razao_social_cadastro"] == "ALFA LTDA"  # a busca do controle usa os dois nomes
     celulas = corpo["linhas"][1]["celulas"]
     assert [a["situacao"] for a in celulas[str(cenario["das"])]] == ["CONCLUIDO", "PENDENTE"]
     assert celulas.get(str(cenario["dms"])) is None
     assert corpo["totais"] == {"CONCLUIDO": 1, "SEM_MOVIMENTO": 0, "PENDENTE": 1,
                                "AGUARDANDO_CLIENTE": 0, "ATRASADO": 0}
     assert logado.get("/api/matriz", params={"competencia": "2026-11", "regime": "PRESUMIDO_REAL"}).json()["linhas"] == []
+
+
+def test_painel_totais_por_situacao_e_responsavel(logado, db, cenario):
+    antiga = date(2020, 1, 1)  # há muito vencida: DAS (vence dia 10) pendente fica ATRASADO; DMS (sem dia) não
+    _atividade(db, cenario, competencia=antiga, tipo_obrigacao_id=cenario["das"], responsavel_id=cenario["ana"])
+    _atividade(db, cenario, competencia=antiga, tipo_obrigacao_id=cenario["das"], situacao=Situacao.CONCLUIDO,
+               responsavel_id=cenario["ana"])
+    _atividade(db, cenario, competencia=antiga, responsavel_id=cenario["bia"])  # DMS pendente, sem vencimento
+    _atividade(db, cenario, competencia=antiga, situacao=Situacao.SEM_MOVIMENTO)  # sem responsável
+    _atividade(db, cenario, competencia=date(2020, 2, 1))  # outro mês: fora
+    outro = Empresa(razao_social="BETA SA", regime_atual=Regime.PRESUMIDO_REAL)
+    icms = TipoObrigacao(nome="ICMS", regime=Regime.PRESUMIDO_REAL, ordem=1)
+    db.add_all([outro, icms])
+    db.commit()
+    db.add(Atividade(empresa_id=outro.id, competencia=antiga, tipo_obrigacao_id=icms.id,
+                     situacao=Situacao.AGUARDANDO_CLIENTE, responsavel_id=cenario["bia"]))
+    db.commit()
+
+    todos = logado.get("/api/painel", params={"competencia": "2020-01"}).json()
+    assert todos["regime"] is None
+    assert todos["totais"] == {"CONCLUIDO": 1, "SEM_MOVIMENTO": 1, "PENDENTE": 1,
+                               "AGUARDANDO_CLIENTE": 1, "ATRASADO": 1}
+    linhas = {l["responsavel_id"]: l for l in todos["por_responsavel"]}
+    assert linhas[cenario["ana"]]["nome"] == "Ana"
+    assert linhas[cenario["ana"]]["totais"] == {"CONCLUIDO": 1, "SEM_MOVIMENTO": 0, "PENDENTE": 0,
+                                                "AGUARDANDO_CLIENTE": 0, "ATRASADO": 1}
+    assert linhas[cenario["bia"]]["totais"]["PENDENTE"] == 1 and linhas[cenario["bia"]]["totais"]["AGUARDANDO_CLIENTE"] == 1
+    assert linhas[None]["nome"] is None and linhas[None]["totais"]["SEM_MOVIMENTO"] == 1
+
+    simples = logado.get("/api/painel", params={"competencia": "2020-01", "regime": "SIMPLES"}).json()
+    assert simples["regime"] == "SIMPLES" and simples["totais"]["AGUARDANDO_CLIENTE"] == 0
+    assert sum(simples["totais"].values()) == 4
+    assert logado.get("/api/painel", params={"competencia": "2030-01"}).json()["por_responsavel"] == []
+    assert logado.get("/api/painel", params={"competencia": "2020-01", "regime": "X"}).status_code == 422
+    assert logado.get("/api/painel", params={"competencia": "2020-01-15"}).status_code == 422
 
 
 def test_abrir_competencia_copia_carteira(logado, db, cenario):

@@ -20,6 +20,9 @@ def criar_banco(url: str) -> None:
 
     engine = create_engine(alvo)
     Base.metadata.create_all(engine)  # só cria o que falta; não altera tabelas existentes
+    # Sem ferramenta de migração no MVP: colunas novas de tabelas já existentes entram aqui (idempotente).
+    with engine.begin() as conexao:
+        conexao.execute(text("ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS admin BOOLEAN NOT NULL DEFAULT FALSE"))
     engine.dispose()
 
 

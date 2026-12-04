@@ -2,10 +2,38 @@
 {% block conteudo %}
 <header class="cabecalho-pagina">
   <h1>Obrigações</h1>
-  <p>Tipos de obrigação por regime e dia de vencimento.</p>
+  <p>Dia de vencimento e situação (ativa ou não) de cada obrigação, por regime.</p>
 </header>
-<section class="estado-vazio">
-  <h2>As obrigações de cada regime aparecem aqui.</h2>
-  <p>Informe o dia de vencimento de uma obrigação para que as pendentes fiquem vermelhas (atrasadas) depois dele.</p>
+
+<form id="filtros" class="barra-filtros" aria-label="Regime">
+  <div class="campo">
+    <label for="filtro-regime">Regime</label>
+    <select id="filtro-regime" name="regime">
+      <option value="SIMPLES">Simples Nacional</option>
+      <option value="PRESUMIDO_REAL">Presumido/Real</option>
+    </select>
+  </div>
+</form>
+
+<p class="nota-tela">O dia de vencimento é o dia do mês seguinte à competência. Sem dia definido, a obrigação nunca aparece como atrasada.</p>
+
+<section id="lista-area" class="lista-area lista-obrigacoes" aria-busy="true">
+  <div id="lista-vazia" class="estado-vazio" hidden></div>
+  <div class="lista-rolagem">
+    <table id="lista" class="tabela tabela-lista" aria-label="Obrigações do regime">
+      <thead>
+        <tr>
+          <th scope="col">Obrigação</th>
+          <th scope="col">Dia de vencimento</th>
+          <th scope="col">Ativa</th>
+          <th scope="col">Ação</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </div>
 </section>
+{% endblock %}
+{% block scripts %}
+<script type="module" src="/static/js/obrigacoes.js"></script>
 {% endblock %}

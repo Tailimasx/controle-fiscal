@@ -8,9 +8,8 @@ import argparse
 import sys
 from pathlib import Path
 
-from app.config import RAIZ
 from app.db import SessionLocal
-from app.services.importador import JaImportadoError, importar
+from app.services.importador import JaImportadoError, PlanilhaForaDoModeloError, gravar_resumo, importar
 
 
 def main() -> int:
@@ -25,13 +24,11 @@ def main() -> int:
     with SessionLocal() as sessao:
         try:
             resumo = importar(sessao, args.caminho, recriar=args.recriar)
-        except JaImportadoError as erro:
+        except (JaImportadoError, PlanilhaForaDoModeloError) as erro:
             print(erro)
             return 1
 
-    texto = resumo.como_markdown()
-    print(texto)
-    (RAIZ / "docs" / "ultima_importacao.md").write_text(texto, encoding="utf-8")
+    print(gravar_resumo(resumo))
     print("Resumo gravado em docs/ultima_importacao.md")
     return 0
 

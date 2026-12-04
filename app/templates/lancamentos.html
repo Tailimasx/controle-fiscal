@@ -2,10 +2,97 @@
 {% block conteudo %}
 <header class="cabecalho-pagina">
   <h1>Lançamentos</h1>
-  <p>Consulta de todos os lançamentos, com filtros e exportação.</p>
+  <p>Consulta de todos os lançamentos, com filtros e exportação. Clique numa linha para editar.</p>
 </header>
-<section class="estado-vazio">
-  <h2>Os lançamentos aparecem aqui.</h2>
-  <p>Use os filtros por competência, empresa, obrigação, situação e responsável. O resultado filtrado pode ser exportado para Excel ou CSV.</p>
+
+<form id="filtros" class="barra-filtros" role="search" aria-label="Filtros dos lançamentos">
+  <div class="campo">
+    <label for="filtro-competencia">Competência</label>
+    <select id="filtro-competencia" name="competencia"></select>
+  </div>
+  <div class="campo">
+    <label for="filtro-regime">Regime</label>
+    <select id="filtro-regime" name="regime">
+      <option value="">Todos</option>
+      <option value="SIMPLES">Simples Nacional</option>
+      <option value="PRESUMIDO_REAL">Presumido/Real</option>
+    </select>
+  </div>
+  <div class="campo campo-busca">
+    <label for="filtro-q">Empresa</label>
+    <input id="filtro-q" name="q" type="search" placeholder="Nome, CNPJ ou observação" autocomplete="off">
+  </div>
+  <div class="campo">
+    <label for="filtro-tipo">Obrigação</label>
+    <select id="filtro-tipo" name="tipo_id"></select>
+  </div>
+  <div class="campo">
+    <label for="filtro-situacao">Situação</label>
+    <select id="filtro-situacao" name="situacao">
+      <option value="">Todas</option>
+      <option value="CONCLUIDO">Concluído</option>
+      <option value="SEM_MOVIMENTO">Sem movimento</option>
+      <option value="PENDENTE">Pendente</option>
+      <option value="AGUARDANDO_CLIENTE">Aguardando cliente</option>
+      <option value="ATRASADO">Atrasado</option>
+    </select>
+  </div>
+  <div class="campo">
+    <label for="filtro-responsavel">Responsável</label>
+    <select id="filtro-responsavel" name="responsavel_id">
+      <option value="">Todos</option>
+    </select>
+  </div>
+  <div class="campo">
+    <label for="filtro-canal">Canal</label>
+    <select id="filtro-canal" name="canal">
+      <option value="">Todos</option>
+      <option value="EMAIL">E-mail</option>
+      <option value="WHATSAPP">WhatsApp</option>
+      <option value="EMAIL_WHATSAPP">E-mail e WhatsApp</option>
+      <option value="OUTRO">Outro</option>
+    </select>
+  </div>
+  <button type="button" id="limpar-filtros" class="botao">Limpar filtros</button>
+  <a id="exportar-xlsx" class="botao barra-filtros-acao" href="/api/exportar/lancamentos?formato=xlsx">Exportar .xlsx</a>
+  <a id="exportar-csv" class="botao" href="/api/exportar/lancamentos?formato=csv">Exportar .csv</a>
+</form>
+
+<section id="lista-area" class="lista-area" aria-busy="true">
+  <div id="lista-vazia" class="estado-vazio" hidden></div>
+  <div class="lista-rolagem">
+    <table id="lista" class="tabela tabela-lista" aria-label="Lançamentos">
+      <thead>
+        <tr>
+          <th scope="col" aria-sort="none"><button type="button" class="ordenar" data-ordem="empresa">Empresa</button></th>
+          <th scope="col">CNPJ</th>
+          <th scope="col" aria-sort="none"><button type="button" class="ordenar" data-ordem="competencia">Competência</button></th>
+          <th scope="col" aria-sort="none"><button type="button" class="ordenar" data-ordem="tipo">Obrigação</button></th>
+          <th scope="col" aria-sort="none"><button type="button" class="ordenar" data-ordem="situacao">Situação</button></th>
+          <th scope="col">Conclusão</th>
+          <th scope="col" class="numero" aria-sort="none"><button type="button" class="ordenar" data-ordem="valor">Valor</button></th>
+          <th scope="col">Envio</th>
+          <th scope="col">Canal</th>
+          <th scope="col">Responsável</th>
+          <th scope="col">Observação</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </div>
+  <nav class="paginacao" aria-label="Paginação">
+    <span id="lista-total" aria-live="polite">Carregando…</span>
+    <button type="button" id="pagina-anterior" class="botao botao-pequeno">Anterior</button>
+    <span id="pagina-texto"></span>
+    <button type="button" id="pagina-proxima" class="botao botao-pequeno">Próxima</button>
+  </nav>
 </section>
+
+{# Painel de edição (clonado pelo lancamentos.js): o mesmo formulário do Controle mensal. #}
+<template id="modelo-lancamento">
+  {% include "_form_lancamento.html" %}
+</template>
+{% endblock %}
+{% block scripts %}
+<script type="module" src="/static/js/lancamentos.js"></script>
 {% endblock %}

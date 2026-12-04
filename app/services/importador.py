@@ -23,6 +23,7 @@ from openpyxl.utils.datetime import from_excel
 from sqlalchemy import delete, exists, select
 from sqlalchemy.orm import Session
 
+from app.config import RAIZ
 from app.models import (Atividade, Canal, Carteira, Empresa, Origem, Regime, Situacao,
                         TipoObrigacao, Usuario)
 
@@ -63,8 +64,30 @@ def _sem_movimento(texto: str) -> bool:
     return letras.startswith("SMOV") or letras == "SM"
 
 
+ARQUIVO_RESUMO = RAIZ / "docs" / "ultima_importacao.md"  # git-ignorado; os testes trocam por um arquivo temporário
+
+
 class JaImportadoError(Exception):
     """O banco já tem dados importados e não foi pedido --recriar."""
+
+
+class PlanilhaForaDoModeloError(Exception):
+    """O arquivo não é uma planilha no modelo de referência (abas MM-AAAA com blocos "EMPRESA")."""
+
+
+def ja_importado(session: Session) -> bool:
+    return bool(session.scalar(select(exists().where(Atividade.origem == Origem.IMPORTACAO))))
+
+
+def gravar_resumo(resumo: "ResumoImportacao") -> str:
+    """Grava o resumo em docs/ultima_importacao.md (usado pelo script e pela tela) e devolve o texto."""
+    texto = resumo.como_markdown()
+    ARQUIVO_RESUMO.write_text(texto, encoding="utf-8")
+    return texto
+
+
+def ler_resumo() -> str | None:
+    return ARQUIVO_RESUMO.read_text(encoding="utf-8") if ARQUIVO_RESUMO.exists() else None
 
 
 @dataclass
@@ -340,8 +363,7 @@ def _coluna_resumo(regime: Regime) -> str:
 
 def importar(session: Session, caminho: Path, recriar: bool = False) -> ResumoImportacao:
     """Importa a planilha inteira numa única transação e devolve o resumo."""
-    ja_importado = session.scalar(select(exists().where(Atividade.origem == Origem.IMPORTACAO)))
-    if ja_importado and not recriar:
+    if ja_importado(session) and not recriar:
         raise JaImportadoError("O banco já tem dados importados. Use --recriar para importar de novo.")
     autor = session.scalars(select(Usuario).where(Usuario.login == "importacao")).first()
     if autor is None:
@@ -353,7 +375,10 @@ def importar(session: Session, caminho: Path, recriar: bool = False) -> ResumoIm
     if recriar:
         session.execute(delete(Atividade).where(Atividade.origem == Origem.IMPORTACAO))
 
-    planilha = _abrir(caminho)
+    try:
+        planilha = _abrir(caminho)
+    except Exception as erro:  # não é um .xlsx de verdade (zip quebrado, outro formato...)
+        raise PlanilhaForaDoModeloError("O arquivo não é uma planilha .xlsx válida.") from erro
     competencias = {}
     for aba in planilha.worksheets:
         casamento = ABA_COMPETENCIA.match(aba.title)
@@ -363,6 +388,11 @@ def importar(session: Session, caminho: Path, recriar: bool = False) -> ResumoIm
     # Da aba mais antiga para a mais recente: assim os dados cadastrais finais são os mais recentes
     for nome_aba, competencia in sorted(competencias.items(), key=lambda item: item[1]):
         importacao.importar_aba(planilha[nome_aba], competencia)
+    if not importacao.registros:  # nenhuma aba MM-AAAA com bloco "EMPRESA": nada foi importado
+        session.rollback()
+        raise PlanilhaForaDoModeloError(
+            "A planilha não está no modelo de referência: não encontrei abas com nome MM-AAAA (ex.: 10-2025) "
+            "com blocos de empresas começando por \"EMPRESA\" na coluna A.")
     session.commit()
 
     # Resumo por aba com Pandas: conta carteira (por regime) e atividades de cada aba

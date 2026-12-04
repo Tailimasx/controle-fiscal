@@ -102,3 +102,40 @@ def test_exporta_matriz(logado):
     assert list(tabela.columns) == ["Empresa", "CNPJ", "DAS", "DMS"]
     linha = tabela.iloc[0]
     assert (linha["Empresa"], linha["DAS"], linha["DMS"]) == ("ALFA LTDA", "1.725,39", "17/11/2026 whats")
+
+
+def test_exporta_planilha_completa(logado, db):
+    """Uma aba MM-AAAA por competência (da mais antiga à mais recente); blocos Presumido/Real e Simples."""
+    beta = Empresa(razao_social="BETA SA", regime_atual=Regime.PRESUMIDO_REAL, cnpj="22222222000122")
+    sped = TipoObrigacao(nome="Sped Fiscal", regime=Regime.PRESUMIDO_REAL, ordem=1)
+    alfa = db.query(Empresa).filter_by(razao_social="ALFA LTDA").one()
+    db.add_all([beta, sped])
+    db.flush()
+    db.add_all([Carteira(empresa_id=beta.id, competencia=COMP, regime=Regime.PRESUMIDO_REAL, ordem=1),
+                Carteira(empresa_id=alfa.id, competencia=date(2026, 10, 1), regime=Regime.SIMPLES, ordem=1)])
+    db.add(Atividade(empresa_id=beta.id, competencia=COMP, tipo_obrigacao_id=sped.id,
+                     situacao=Situacao.SEM_MOVIMENTO))
+    db.commit()
+
+    resposta = logado.get("/api/exportar/completa")
+    assert resposta.status_code == 200
+    assert resposta.headers["content-disposition"] == (
+        f'attachment; filename="controle_fiscal_completo_{date.today().isoformat()}.xlsx"')
+    abas = pd.read_excel(BytesIO(resposta.content), sheet_name=None, header=None, dtype=str)
+    assert list(abas) == ["10-2026", "11-2026"]
+    # outubro: só o bloco Simples (o Presumido/Real, sem carteira no mês, é omitido)
+    assert abas["10-2026"].iloc[0, 0] == "Simples Nacional"
+    assert abas["10-2026"].shape[0] == 3
+    # novembro: Presumido/Real, linha em branco, Simples
+    novembro = abas["11-2026"]
+    assert list(novembro.iloc[0].dropna()) == ["Lucro Presumido/Real"]
+    assert list(novembro.iloc[1].dropna()) == ["EMPRESA", "CNPJ", "Sped Fiscal"]
+    assert list(novembro.iloc[2].dropna()) == ["BETA SA", "22222222000122", "S/MOVIMENTO"]
+    assert novembro.iloc[4, 0] == "Simples Nacional"
+    assert list(novembro.iloc[5].dropna()) == ["EMPRESA", "CNPJ", "DAS", "DMS"]
+    assert list(novembro.iloc[6, :3]) == ["ALFA LTDA", "11111111000111", "1.725,39"]
+    assert novembro.iloc[6, 3] == "17/11/2026 whats"
+
+
+def test_exporta_completa_exige_login(client):
+    assert client.get("/api/exportar/completa").status_code == 401

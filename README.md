@@ -35,6 +35,20 @@ O `.env` nunca vai para o Git.
 
 Abra http://127.0.0.1:8000/saude. Deve responder `{"status":"ok","banco":"ok"}`.
 
+## Importar a planilha
+
+Normalmente, pela tela **Importar/Exportar**, com o usuário administrador (`fiscal1`): envie o `.xlsx` da
+planilha de referência (até 20 MB). Só funciona com o banco ainda sem dados importados.
+
+Para desenvolvimento (inclusive recriar a base), existe o comando:
+
+```powershell
+.venv\Scripts\python -m scripts.importar_planilha "<arquivo.xlsx>" [--recriar]
+```
+
+Bancos criados antes da coluna `usuarios.admin` precisam rodar `python -m scripts.criar_banco` e
+`python -m scripts.criar_usuarios` (não apagam dados).
+
 ## Testes
 
 ```powershell

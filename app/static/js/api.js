@@ -105,7 +105,9 @@ export function formularioGuardado(id) {
  */
 export async function api(metodo, url, corpo) {
   const opcoes = { method: metodo, headers: { Accept: "application/json" } };
-  if (corpo !== undefined) {
+  if (corpo instanceof FormData) {
+    opcoes.body = corpo;  // upload: o navegador define o Content-Type (multipart) sozinho
+  } else if (corpo !== undefined) {
     opcoes.headers["Content-Type"] = "application/json";
     opcoes.body = JSON.stringify(corpo);
   }

@@ -1,9 +1,12 @@
 // Tela "Controle mensal": matriz empresas × obrigações e painel lateral de lançamento (módulo ES).
 import { api, formularioGuardado } from "./api.js";
-import { abrirPainelLateral, CANAIS, chipSituacao, fecharPainelLateral, formatarData, formatarMoeda, lerMoeda,
-         mostrarConflito, ROTULOS_CAMPOS, SITUACOES, toast } from "./ui.js";
+import { avisarTelaCarregada } from "./eventos.js";
+import { carregar, enviarEdicao, semAlteracoes } from "./edicao.js";
+import { CAMPOS, ESQUEMA_LANCAMENTO, excluirAtividade, ligarFormulario, mostrarOrigem, nomeParaConflito, preencherFormulario,
+         preencherResponsavelDoForm, validar, valoresDoFormulario } from "./lancamento.js";
+import { abrirPainelLateral, CANAIS, chipSituacao, fecharPainelLateral, formatarData, formatarHora, formatarMoeda,
+         rotuloCompetencia, SITUACOES, toast } from "./ui.js";
 
-const CAMPOS = ["situacao", "data_conclusao", "valor", "data_envio", "canal", "responsavel_id", "observacao"];
 // Situação que dá a cor da célula quando há várias atividades: a que mais pede atenção.
 const PRIORIDADE = ["ATRASADO", "PENDENTE", "AGUARDANDO_CLIENTE", "CONCLUIDO", "SEM_MOVIMENTO"];
 const ORDEM_TOTAIS = ["CONCLUIDO", "SEM_MOVIMENTO", "PENDENTE", "AGUARDANDO_CLIENTE", "ATRASADO"];
@@ -25,12 +28,12 @@ let matriz = null;            // última resposta de /api/matriz
 let usuarios = [];            // ativos, para o select Responsável
 const nomes = new Map();      // id → nome (inclui inativos vistos na matriz, ex.: Importação)
 let selecionada = null;       // {empresaId, tipoId}
-let aberto = null;            // painel: {empresaId, tipoId, atividade (registro carregado) | null, form}
+let aberto = null;            // painel: {empresaId, tipoId, registro (lançamento carregado) | null, form}
 let pedidoMatriz = 0;
+const destacadas = new Set();  // "empresa:tipo" das células mudadas por outra pessoa há menos de 2 s
 
 // ---------- utilitários ----------
 
-const rotuloCompetencia = (c) => `${c.slice(5, 7)}/${c.slice(0, 4)}`;
 const normalizarTexto = (t) => String(t ?? "").normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
 
 function mesSeguinte(c) {
@@ -47,6 +50,18 @@ function mesAtual() {
 const linhaDa = (empresaId) => matriz?.linhas.find((l) => l.empresa.id === empresaId);
 const tipoDo = (tipoId) => matriz?.tipos.find((t) => t.id === tipoId);
 const atividadesDa = (empresaId, tipoId) => linhaDa(empresaId)?.celulas[String(tipoId)] ?? [];
+const chaveCelula = (empresaId, tipoId) => `${empresaId}:${tipoId}`;
+const tdDa = (empresaId, tipoId) => tabela.querySelector(`td[data-empresa="${empresaId}"][data-tipo="${tipoId}"]`);
+
+/** Célula {empresaId, tipoId} em que está a atividade `id` na matriz carregada (ou null). */
+function celulaDaAtividade(id) {
+  for (const linha of matriz?.linhas ?? []) {
+    for (const [tipoId, atividades] of Object.entries(linha.celulas)) {
+      if (atividades.some((a) => a.id === id)) return { empresaId: linha.empresa.id, tipoId: Number(tipoId) };
+    }
+  }
+  return null;
+}
 
 function representante(atividades) {
   return [...atividades].sort((a, b) =>
@@ -114,6 +129,8 @@ function preencherCelula(td, linha, tipo) {
   td.className = "celula";
   td.replaceChildren();
   delete td.dataset.situacao;
+  td.classList.toggle("celula-destaque", destacadas.has(chaveCelula(linha.empresa.id, tipo.id)));
+  desenharPresenca(td);
   if (!atividades.length) {
     td.classList.add("celula-vazia");
     td.title = `${linha.empresa.razao_social} · ${tipo.nome}: sem lançamento. Clique para lançar.`;
@@ -139,7 +156,7 @@ function preencherCelula(td, linha, tipo) {
     contador.textContent = `×${atividades.length}`;
     conteudo.append(contador);
   }
-  td.append(conteudo);
+  td.prepend(conteudo);
   td.title = [`${linha.empresa.razao_social} · ${tipo.nome}`, ...atividades.map(resumoAtividade)].join("\n");
 }
 
@@ -222,7 +239,8 @@ function aplicarFiltros() {
   for (const tr of tabela.tBodies[0].rows) {
     const linha = linhaDa(Number(tr.dataset.empresa));
     const atividades = Object.values(linha.celulas).flat();
-    const casaEmpresa = !termo || normalizarTexto(linha.empresa.razao_social).includes(termo)
+    const nomesDaEmpresa = [linha.empresa.razao_social, linha.empresa.razao_social_cadastro];  // no mês e no cadastro
+    const casaEmpresa = !termo || nomesDaEmpresa.some((n) => normalizarTexto(n).includes(termo))
                         || (digitos && (linha.empresa.cnpj ?? "").includes(digitos));
     tr.hidden = !(casaEmpresa && (!filtrandoCelulas || celulaCasa(atividades, situacao, responsavel)));
     if (tr.hidden) continue;
@@ -306,6 +324,7 @@ export async function recarregarMatriz() {
   if (foco) tabela.querySelector(`td[data-empresa="${foco.empresa}"][data-tipo="${foco.tipo}"]`)?.focus({ preventScroll: true });
   if (aberto && ativo(aberto)) desenharListaDoPainel(aberto);
   area.setAttribute("aria-busy", "false");
+  if (matriz.competencia !== competenciaDasPresencas) carregarPresencas();
 }
 
 async function abrirCompetencia(botao, competencia) {
@@ -325,45 +344,6 @@ async function abrirCompetencia(botao, competencia) {
 
 // ---------- painel lateral: formulário do lançamento ----------
 
-// Valores do formulário no formato da API (vazio → null; valor → número, NaN se inválido).
-function valoresDoFormulario(form) {
-  const el = form.elements;
-  const vazioNulo = (v) => (v.trim() === "" ? null : v);
-  return {
-    situacao: el.situacao.value,
-    data_conclusao: vazioNulo(el.data_conclusao.value),
-    valor: lerMoeda(el.valor.value),
-    data_envio: vazioNulo(el.data_envio.value),
-    canal: vazioNulo(el.canal.value),
-    responsavel_id: el.responsavel_id.value ? Number(el.responsavel_id.value) : null,
-    observacao: vazioNulo(el.observacao.value),
-  };
-}
-
-// Registro da API no mesmo formato de valoresDoFormulario (o valor vem como texto "1234.50").
-// Observação importada pode ter "\r\n"; o <textarea> sempre devolve "\n".
-function normalizarCampo(campo, valor) {
-  if (valor === undefined || valor === null || valor === "") return null;
-  if (campo === "valor") return Number(valor);
-  return campo === "observacao" ? valor.replace(/\r\n/g, "\n") : valor;
-}
-
-function preencherFormulario(form, valores) {
-  const el = form.elements;
-  el.situacao.value = valores.situacao ?? "PENDENTE";
-  el.data_conclusao.value = valores.data_conclusao ?? "";
-  el.valor.value = formatarMoeda(valores.valor);
-  el.data_envio.value = valores.data_envio ?? "";
-  el.canal.value = valores.canal ?? "";
-  el.responsavel_id.value = valores.responsavel_id ? String(valores.responsavel_id) : "";
-  el.observacao.value = valores.observacao ?? "";
-}
-
-function carregar(ctx, registro) {
-  ctx.atividade = registro;
-  ctx.form.elements._carregado.value = registro ? JSON.stringify(registro) : "";
-}
-
 // O painel `ctx` ainda é o que está na tela? (A pessoa pode abrir outra célula enquanto um pedido corre.)
 const ativo = (ctx) => aberto === ctx && ctx.form.isConnected;
 
@@ -374,40 +354,12 @@ const NOVO = () => ({ situacao: "PENDENTE", responsavel_id: USUARIO_ID });
 function temAlteracoes() {
   if (!aberto || !ativo(aberto)) return false;
   const valores = valoresDoFormulario(aberto.form);
-  const base = aberto.atividade ?? NOVO();
-  return CAMPOS.some((c) => valores[c] !== normalizarCampo(c, base[c]));  // valor inválido (NaN) conta como alteração
+  const base = aberto.registro ?? NOVO();
+  return !semAlteracoes(ESQUEMA_LANCAMENTO, valores, base);
 }
 
 function podeDescartar() {
   return !temAlteracoes() || confirm("Há alterações não salvas neste lançamento. Descartar?");
-}
-
-function preencherResponsavelDoForm(form, registro) {
-  const select = form.elements.responsavel_id;
-  select.replaceChildren(new Option("(sem responsável)", ""), ...usuarios.map((u) => new Option(u.nome, String(u.id))));
-  const id = registro?.responsavel_id;
-  if (id && !usuarios.some((u) => u.id === id)) {
-    select.append(new Option(`${nomes.get(id) ?? `Usuário ${id}`} (inativo)`, String(id)));
-  }
-}
-
-function mostrarErroCampo(form, campo, mensagem) {
-  const entrada = form.elements[campo];
-  const erro = form.querySelector(`#erro-${campo}`);
-  entrada.setAttribute("aria-invalid", String(Boolean(mensagem)));
-  erro.textContent = mensagem ?? "";
-  erro.hidden = !mensagem;
-}
-
-function validar(form, valores) {
-  const erros = {
-    valor: Number.isNaN(valores.valor) ? "Valor inválido. Use um número positivo no formato 1.234,56." : null,
-    canal: valores.data_envio && !valores.canal ? "Informe o canal: há data de envio." : null,
-  };
-  for (const [campo, mensagem] of Object.entries(erros)) mostrarErroCampo(form, campo, mensagem);
-  const primeiro = Object.keys(erros).find((c) => erros[c]);
-  if (primeiro) form.elements[primeiro].focus();
-  return !primeiro;
 }
 
 function desenharListaDoPainel(ctx) {
@@ -420,11 +372,11 @@ function desenharListaDoPainel(ctx) {
     const botao = document.createElement("button");
     botao.type = "button";
     botao.className = "item-lancamento";
-    if (a.id === ctx.atividade?.id) botao.setAttribute("aria-current", "true");
+    if (a.id === ctx.registro?.id) botao.setAttribute("aria-current", "true");
     botao.append(chipSituacao(a.situacao_exibida), ` ${i + 1}º · ${textoCurto(a) || "sem valor"}`);
     botao.title = resumoAtividade(a);
     botao.addEventListener("click", () => {
-      if (a.id !== ctx.atividade?.id && podeDescartar()) mostrarLancamento(empresaId, tipoId, a);
+      if (a.id !== ctx.registro?.id && podeDescartar()) mostrarLancamento(empresaId, tipoId, a);
     });
     const li = document.createElement("li");
     li.append(botao);
@@ -432,7 +384,7 @@ function desenharListaDoPainel(ctx) {
   }));
 
   const aviso = painel.querySelector(".lancamento-aviso");
-  aviso.hidden = Boolean(ctx.atividade) || !atividades.length;
+  aviso.hidden = Boolean(ctx.registro) || !atividades.length;
   aviso.textContent = atividades.length === 1
     ? "Já existe 1 lançamento desta obrigação neste mês. Este será mais um."
     : `Já existem ${atividades.length} lançamentos desta obrigação neste mês. Este será mais um.`;
@@ -444,42 +396,33 @@ function mostrarLancamento(empresaId, tipoId, atividade) {
   const tipo = tipoDo(tipoId);
   const conteudo = $("modelo-lancamento").content.cloneNode(true).firstElementChild;
   const form = conteudo.querySelector("form");
-  const ctx = { empresaId, tipoId, atividade: null, form };
+  const ctx = { empresaId, tipoId, registro: null, form };
   conteudo.querySelector(".lancamento-contexto").textContent =
     `${linha.empresa.razao_social} · ${rotuloCompetencia(matriz.competencia)}`;
   conteudo.querySelector(".lancamento-titulo").textContent = atividade
     ? tipo.nome : `${tipo.nome} · novo lançamento`;
   form.elements._celula.value = `${empresaId}:${tipoId}`;
-  preencherResponsavelDoForm(form, atividade);
+  preencherResponsavelDoForm(form, atividade, usuarios, nomes);
   preencherFormulario(form, atividade ?? NOVO());
 
-  const origem = conteudo.querySelector(".lancamento-origem");
-  if (atividade && (atividade.responsavel_nome || atividade.origem_celula)) {
-    origem.textContent = [atividade.responsavel_nome && `Lançado por ${atividade.responsavel_nome}`,
-                          atividade.origem_celula && `origem ${atividade.origem_celula}`].filter(Boolean).join(" · ");
-    origem.hidden = false;
-  }
+  mostrarOrigem(conteudo, atividade);
   for (const acao of ["nova", "excluir"]) form.querySelector(`[data-acao="${acao}"]`).hidden = !atividade;
 
-  form.addEventListener("submit", (evento) => { evento.preventDefault(); salvar(ctx); });
+  ligarFormulario(form, { aoSalvar: () => salvar(ctx), aoExcluir: () => excluir(ctx) });
   form.querySelector('[data-acao="nova"]').addEventListener("click", () => {
     if (podeDescartar()) mostrarLancamento(empresaId, tipoId, null);
   });
-  const confirmacao = form.querySelector(".confirmar-exclusao");
-  form.querySelector('[data-acao="excluir"]').addEventListener("click", () => {
-    confirmacao.hidden = false;
-    confirmacao.querySelector('[data-acao="cancelar-exclusao"]').focus();
-  });
-  confirmacao.querySelector('[data-acao="cancelar-exclusao"]').addEventListener("click", () => { confirmacao.hidden = true; });
-  confirmacao.querySelector('[data-acao="confirmar-exclusao"]').addEventListener("click", () => excluir(ctx));
 
   aberto = ctx;
   carregar(ctx, atividade);
   selecionada = { empresaId, tipoId };
   marcarSelecionada();
   // ao fechar, o foco volta à célula selecionada (a original pode ter sido recriada por um recarregamento)
-  abrirPainelLateral(conteudo, { focoAoFechar: () => tabela.querySelector(".celula-selecionada") });
+  abrirPainelLateral(conteudo, { focoAoFechar: () => tabela.querySelector(".celula-selecionada"),
+                                 aoFechar: sairDaCelula });
   desenharListaDoPainel(ctx);
+  entrarNaCelula(empresaId, tipoId);
+  desenharAvisoPresenca();
   return form;
 }
 
@@ -499,7 +442,7 @@ async function salvar(ctx) {
   const botao = ctx.form.querySelector('button[type="submit"]');
   botao.disabled = true;
   try {
-    if (ctx.atividade) await enviarEdicao(ctx, valores);
+    if (ctx.registro) await enviarEdicao(ctx, valores, ganchos);
     else await criar(ctx, valores);
   } finally {
     botao.disabled = false;
@@ -520,83 +463,15 @@ async function criar(ctx, valores) {
   if (ativo(ctx)) mostrarLancamento(ctx.empresaId, ctx.tipoId, registro);
 }
 
-// Envia só os campos alterados: "de" = valor como foi carregado, "para" = valor do formulário.
-async function enviarEdicao(ctx, valores) {
-  const carregado = ctx.atividade;
-  const alteracoes = {};
-  for (const campo of CAMPOS) {
-    if (valores[campo] !== normalizarCampo(campo, carregado[campo])) {
-      alteracoes[campo] = { de: carregado[campo] ?? null, para: valores[campo] };
-    }
-  }
-  if (!Object.keys(alteracoes).length) {
-    toast("info", "Nada mudou desde que o lançamento foi aberto.");
-    return;
-  }
-  const vistos = Object.fromEntries(CAMPOS.map((c) => [c, carregado[c] ?? null]));
-  let resposta;
-  try {
-    resposta = await api("PUT", `/api/atividades/${carregado.id}`, { version: carregado.version, alteracoes, vistos });
-  } catch (erro) {
-    if (erro?.conflito && ativo(ctx)) await resolverConflito(ctx, erro.conflito, valores);
-    else if (erro?.conflito) {
-      toast("aviso", `${erro.conflito.mensagem} Nada foi gravado.`);
-      await recarregarMatriz();
-    } else if (erro?.status === 404) await lancamentoSumiu(ctx);
-    return;
-  }
-  const { registro, mesclados } = resposta;
-  if (ativo(ctx)) {
-    carregar(ctx, registro);
-    preencherFormulario(ctx.form, registro);  // inclui o que outra pessoa mudou (mesclados)
-  }
-  toast("sucesso", "Salvo.");
-  if (mesclados.length) {
-    const campos = mesclados.map((c) => ROTULOS_CAMPOS[c] ?? c).join(", ");
-    toast("info", `Outra pessoa atualizou ${campos} enquanto você editava. Os valores novos já estão no formulário.`);
-  }
-  await recarregarMatriz();
-}
-
-/**
- * Conflito (409): outra pessoa mudou um campo que esta pessoa também mudou, e nada foi gravado.
- * Ela escolhe, por campo em conflito, o próprio valor ou o atual. Depois o formulário passa a partir do
- * registro atual (nova version): fica o que ela digitou nos campos em que mudou algo e escolheu "meu"
- * (ou que não estavam em conflito), e o valor atual no resto. Salvar de novo então manda "de" = valor atual.
- */
-async function resolverConflito(ctx, detail, digitado) {
-  const escolhas = await mostrarConflito(detail, digitado, nomeParaConflito);
-  if (!escolhas) {
-    toast("aviso", "Nada foi gravado. O que você digitou continua no formulário.");
-    return;
-  }
-  const anterior = ctx.atividade;
-  const atual = { ...anterior, ...detail.atual };  // detail.atual: campos editáveis + id + version
-  const final = {};
-  for (const campo of CAMPOS) {
-    const mudou = digitado[campo] !== normalizarCampo(campo, anterior[campo]);
-    final[campo] = mudou && escolhas[campo] !== "atual" ? digitado[campo] : atual[campo];
-  }
-  carregar(ctx, atual);
-  preencherFormulario(ctx.form, final);
-  const valores = valoresDoFormulario(ctx.form);
-  if (CAMPOS.every((c) => valores[c] === normalizarCampo(c, atual[c]))) {
-    // Ficou tudo como está no servidor: só atualiza a tela.
-    toast("info", "Mantidos os valores atuais. Nada mais a gravar.");
-    try {
-      const registro = await api("GET", `/api/atividades/${atual.id}`);
-      if (ativo(ctx)) carregar(ctx, registro);
-    } catch { /* api.js já avisou */ }
-    await recarregarMatriz();
-    return;
-  }
-  await enviarEdicao(ctx, valores);  // pode dar novo conflito, se alguém gravou de novo nesse meio-tempo
-}
-
-function nomeParaConflito(campo, valor) {
-  if (campo === "responsavel_id") return nomes.get(Number(valor)) ?? `Usuário ${valor}`;
-  return undefined;
-}
+// Liga o fluxo de gravação compartilhado (lancamento.js) a esta tela.
+const ganchos = {
+  esquema: ESQUEMA_LANCAMENTO,
+  ativo,
+  atualizar: recarregarMatriz,
+  aoSumir: (ctx) => lancamentoSumiu(ctx),
+  aoGravar: (ctx) => mostrarAlteracao(ctx, null),
+  nomeDoValor: nomeParaConflito(nomes),
+};
 
 // 404: outra pessoa excluiu o lançamento (api.js já mostrou "Este lançamento foi excluído.").
 async function lancamentoSumiu(ctx) {
@@ -608,25 +483,22 @@ async function lancamentoSumiu(ctx) {
 }
 
 async function excluir(ctx) {
-  const { form, atividade, empresaId, tipoId } = ctx;
+  const { form, registro, empresaId, tipoId } = ctx;
   const botao = form.querySelector('[data-acao="confirmar-exclusao"]');
   botao.disabled = true;
-  try {
-    await api("DELETE", `/api/atividades/${atividade.id}?version=${atividade.version}`);
-  } catch (erro) {
+  const resultado = await excluirAtividade(registro);
+  if (resultado !== "excluido") {
     botao.disabled = false;
     form.querySelector(".confirmar-exclusao").hidden = true;
-    if (erro?.status === 404) await lancamentoSumiu(ctx);
-    else if (erro?.conflito) {
+    if (resultado === "sumiu") await lancamentoSumiu(ctx);
+    else if (resultado === "conflito") {
       // Alguém alterou depois que o painel abriu: mostra o registro atual antes de deixar excluir.
-      toast("aviso", `${erro.conflito.mensagem} Nada foi excluído; confira os dados atuais.`);
       await recarregarMatriz();
-      const atual = atividadesDa(empresaId, tipoId).find((a) => a.id === atividade.id);
+      const atual = atividadesDa(empresaId, tipoId).find((a) => a.id === registro.id);
       if (atual && ativo(ctx)) mostrarLancamento(empresaId, tipoId, atual);
     }
     return;
   }
-  toast("sucesso", "Lançamento excluído.");
   await recarregarMatriz();
   if (!ativo(ctx)) return;
   const restantes = atividadesDa(empresaId, tipoId);
@@ -654,6 +526,210 @@ function restaurarFormulario() {
   preencherFormulario(form, guardado);
   form.elements.valor.value = guardado.valor ?? "";  // como foi digitado (mesmo se ainda inválido)
   toast("info", "O que você tinha digitado foi recuperado. Confira e salve.");
+}
+
+// ---------- tempo real: mudanças de outras pessoas ----------
+
+const DURACAO_DESTAQUE_MS = 2000;
+let recargaAgendada = null;
+let mudancasPendentes = [];  // eventos de atividade de outras pessoas, para destacar depois de recarregar
+
+function destacar(empresaId, tipoId) {
+  const chave = chaveCelula(empresaId, tipoId);
+  destacadas.add(chave);
+  tdDa(empresaId, tipoId)?.classList.add("celula-destaque");
+  setTimeout(() => {
+    destacadas.delete(chave);
+    tdDa(empresaId, tipoId)?.classList.remove("celula-destaque");  // a célula pode ter sido recriada
+  }, DURACAO_DESTAQUE_MS);
+}
+
+/** Faixa amarela do painel sobre mudança de outra pessoa no lançamento aberto (texto null = esconde). */
+function mostrarAlteracao(ctx, texto) {
+  const faixa = ctx.form.closest(".lancamento").querySelector(".lancamento-alteracao");
+  faixa.textContent = texto ?? "";
+  faixa.hidden = !texto;
+}
+
+// O lançamento aberto no painel foi alterado ou excluído por outra pessoa. Nunca apaga o que foi digitado:
+// se a pessoa já mexeu no formulário, os valores ficam e a mescla/conflito por campo resolve ao salvar.
+function avisarPainel(evento) {
+  const ctx = aberto;
+  if (!ctx || !ativo(ctx) || ctx.registro?.id !== evento.id) return;
+  const quando = `${evento.por} ${evento.acao === "excluido" ? "excluiu" : "alterou"} este lançamento às ${formatarHora(evento.em)}`;
+  if (evento.acao === "excluido") {
+    mostrarAlteracao(ctx, `${quando}. O que está no formulário não foi gravado.`);
+    for (const acao of ['button[type="submit"]', '[data-acao="excluir"]']) ctx.form.querySelector(acao).disabled = true;
+    return;
+  }
+  const atual = atividadesDa(ctx.empresaId, ctx.tipoId).find((a) => a.id === evento.id);
+  if (!temAlteracoes() && atual) {
+    carregar(ctx, atual);
+    preencherFormulario(ctx.form, atual);
+    mostrarAlteracao(ctx, `${quando}. Os dados atualizados já estão no formulário.`);
+  } else {
+    mostrarAlteracao(ctx, quando);
+  }
+}
+
+// Vários eventos seguidos (ex.: abrir competência) viram uma recarga só.
+function agendarRecarga() {
+  clearTimeout(recargaAgendada);
+  recargaAgendada = setTimeout(async () => {
+    const mudancas = mudancasPendentes;
+    mudancasPendentes = [];
+    await recarregarMatriz();
+    for (const { evento, antes } of mudancas) {
+      const celula = celulaDaAtividade(evento.id) ?? antes;  // excluída: some da matriz nova
+      if (celula) destacar(celula.empresaId, celula.tipoId);
+      avisarPainel(evento);
+    }
+  }, 150);
+}
+
+// A matriz é recarregada inteira (uma requisição): assim os totais do rodapé e os filtros também ficam certos.
+// recarregarMatriz preserva rolagem, foco, seleção e o painel aberto.
+function aoMudarDados(evento) {
+  if (evento.entidade === "importacao") {
+    // planilha importada (por qualquer pessoa): há competências novas na lista e a matriz mudou
+    api("GET", "/api/competencias").then((lista) => {
+      preencherCompetencias(lista, filtros.competencia.value);
+      salvarFiltrosNaUrl();
+      recarregarMatriz();
+    }, () => {});
+    return;
+  }
+  if (!matriz) return;
+  if (evento.entidade === "carteira" && evento.id === 0 && !evento.proprio) {
+    // outra pessoa abriu uma competência: atualiza a lista do filtro (tira o "não aberta")
+    api("GET", "/api/competencias").then((lista) => preencherCompetencias(lista, filtros.competencia.value), () => {});
+  }
+  if (evento.competencia && evento.competencia !== matriz.competencia) return;
+  if (evento.entidade === "atividade" && !evento.proprio) {
+    mudancasPendentes.push({ evento, antes: celulaDaAtividade(evento.id) });
+  }
+  agendarRecarga();
+}
+
+// ---------- tempo real: aviso "em uso" (presença por célula) ----------
+
+const RENOVAR_PRESENCA_MS = 20000;  // o servidor dá a pessoa como saída após 60 s sem renovação
+// Identificador desta aba, novo a cada carregamento da página. Não usa sessionStorage porque "duplicar aba"
+// copia o sessionStorage (duas abas com o mesmo id). getRandomValues funciona também por HTTP na rede local.
+const ABA_ID = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, "0")).join("");
+const presentes = new Map();  // "empresa:tipo" → Map(usuarioId → nome): outras pessoas, competência exibida
+let competenciaDasPresencas = null;
+let minhaPresenca = null;     // corpo do POST /api/presenca enquanto o painel está aberto
+let renovacao = null;
+
+/** "Fiscal 2" → "F2"; sem número no fim, as duas primeiras letras ("Ana" → "AN"). */
+function iniciais(nome) {
+  const limpo = nome.trim();
+  const numero = /\d+$/.exec(limpo);
+  return (numero ? limpo[0] + numero[0] : limpo.slice(0, 2)).toUpperCase();
+}
+
+const juntarNomes = (lista) => (lista.length === 1 ? lista[0] : `${lista.slice(0, -1).join(", ")} e ${lista.at(-1)}`);
+const nomesNaCelula = (empresaId, tipoId) =>
+  [...(presentes.get(chaveCelula(empresaId, tipoId))?.values() ?? [])].sort();
+
+function desenharPresenca(td) {
+  td.querySelector(".celula-presenca")?.remove();
+  const lista = nomesNaCelula(Number(td.dataset.empresa), Number(td.dataset.tipo));
+  if (!lista.length) return;
+  const marca = document.createElement("span");
+  marca.className = "celula-presenca";
+  marca.textContent = lista.map(iniciais).join(" ");
+  marca.title = `${juntarNomes(lista)} ${lista.length === 1 ? "está" : "estão"} editando esta célula`;
+  td.append(marca);
+}
+
+function desenharAvisoPresenca() {
+  if (!aberto || !ativo(aberto)) return;
+  const aviso = aberto.form.closest(".lancamento").querySelector(".lancamento-presenca");
+  const lista = nomesNaCelula(aberto.empresaId, aberto.tipoId);
+  aviso.hidden = !lista.length;
+  if (!lista.length) return;
+  aviso.textContent = lista.length === 1
+    ? `${lista[0]} está editando esta célula agora. Você pode editar; se os dois alterarem o mesmo campo, o sistema vai avisar antes de gravar.`
+    : `${juntarNomes(lista)} estão editando esta célula agora. Você pode editar; se duas pessoas alterarem o mesmo campo, o sistema vai avisar antes de gravar.`;
+}
+
+// Avisos de presença usam fetch direto: uma falha não merece toast (o indicador de conexão já mostra).
+function avisarPresenca() {
+  if (!minhaPresenca) return;
+  fetch("/api/presenca", { method: "POST", headers: { "Content-Type": "application/json" },
+                           body: JSON.stringify(minhaPresenca) }).catch(() => {});
+}
+
+function entrarNaCelula(empresaId, tipoId) {
+  minhaPresenca = { aba_id: ABA_ID, competencia: matriz.competencia, empresa_id: empresaId, tipo_id: tipoId };
+  avisarPresenca();
+  clearInterval(renovacao);
+  // aba em segundo plano não renova (o navegador atrasa os temporizadores e a presença piscaria saindo/entrando)
+  renovacao = setInterval(() => { if (!document.hidden) avisarPresenca(); }, RENOVAR_PRESENCA_MS);
+}
+
+function sairDaCelula() {
+  clearInterval(renovacao);
+  if (!minhaPresenca) return;
+  minhaPresenca = null;
+  fetch(`/api/presenca/${ABA_ID}`, { method: "DELETE" }).catch(() => {});
+}
+
+async function carregarPresencas() {
+  const competencia = matriz.competencia;
+  competenciaDasPresencas = competencia;
+  let lista;
+  try {
+    lista = await api("GET", `/api/presenca?competencia=${competencia}`);
+  } catch {
+    competenciaDasPresencas = null;  // tenta de novo na próxima recarga
+    return;
+  }
+  if (competencia !== matriz.competencia) return;  // a competência mudou enquanto a resposta vinha
+  presentes.clear();
+  for (const item of lista) {
+    if (item.usuario.id !== USUARIO_ID) marcarPresente(item.empresa_id, item.tipo_id, item.usuario, true);
+  }
+  for (const td of tabela.querySelectorAll("td[data-tipo]")) desenharPresenca(td);
+  desenharAvisoPresenca();
+}
+
+function marcarPresente(empresaId, tipoId, usuario, presente) {
+  const chave = chaveCelula(empresaId, tipoId);
+  const pessoas = presentes.get(chave) ?? new Map();
+  if (presente) pessoas.set(usuario.id, usuario.nome);
+  else pessoas.delete(usuario.id);
+  if (pessoas.size) presentes.set(chave, pessoas);
+  else presentes.delete(chave);
+}
+
+function aoMudarPresenca(evento) {
+  if (evento.proprio || !matriz || evento.competencia !== matriz.competencia) return;
+  marcarPresente(evento.empresa_id, evento.tipo_id, evento.usuario, evento.acao === "entrou");
+  const td = tdDa(evento.empresa_id, evento.tipo_id);
+  if (td) desenharPresenca(td);
+  desenharAvisoPresenca();
+}
+
+function ligarTempoReal() {
+  window.addEventListener("mudanca", ({ detail }) => {
+    if (detail.entidade === "presenca") aoMudarPresenca(detail);
+    else aoMudarDados(detail);
+  });
+  // Reconectou: eventos podem ter sido perdidos (e o servidor pode ter reiniciado, zerando as presenças).
+  window.addEventListener("recarregar", () => {
+    competenciaDasPresencas = null;
+    avisarPresenca();
+    recarregarMatriz();
+  });
+  window.addEventListener("pagehide", () => {
+    if (minhaPresenca) navigator.sendBeacon(`/api/presenca/${ABA_ID}/sair`);
+  });
+  window.addEventListener("pageshow", (evento) => { if (evento.persisted) avisarPresenca(); });
+  // Voltou para a aba: renova na hora, antes de o servidor dar a pessoa como saída.
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) avisarPresenca(); });
 }
 
 // ---------- início ----------
@@ -711,7 +787,9 @@ async function iniciar() {
   preencherResponsaveis(parametros.get("responsavel"));
   salvarFiltrosNaUrl();
   ligarEventos();
+  ligarTempoReal();
   await recarregarMatriz();
+  avisarTelaCarregada();
   restaurarFormulario();
 }
 

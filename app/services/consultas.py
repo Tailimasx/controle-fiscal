@@ -2,8 +2,8 @@
 import re
 from datetime import date
 
-from sqlalchemy import (Date, Integer, and_, cast, extract, func, literal, literal_column, or_,
-                        select)
+from sqlalchemy import (Date, Integer, String, and_, case, cast, extract, func, literal, literal_column,
+                        or_, select)
 from sqlalchemy.orm import Session
 
 from app.models import Atividade, Carteira, Empresa, Regime, Situacao, TipoObrigacao, Usuario
@@ -12,7 +12,8 @@ from app.services.situacao import SITUACOES_ABERTAS, situacao_exibida
 
 SITUACOES_TOTAIS = ("CONCLUIDO", "SEM_MOVIMENTO", "PENDENTE", "AGUARDANDO_CLIENTE", "ATRASADO")
 
-_COLUNAS = (Atividade, Empresa.razao_social, TipoObrigacao.nome, TipoObrigacao.dia_vencimento, Usuario.nome)
+_COLUNAS = (Atividade, Empresa.razao_social, Empresa.cnpj, TipoObrigacao.nome, TipoObrigacao.regime,
+            TipoObrigacao.dia_vencimento, Usuario.nome)
 
 _ORDENS = {"competencia": Atividade.competencia, "empresa": Empresa.razao_social,
            "tipo": TipoObrigacao.ordem, "situacao": Atividade.situacao, "valor": Atividade.valor,
@@ -83,10 +84,10 @@ def _ordenacao(ordem: str | None) -> list:
 
 
 def item_atividade(linha, hoje: date) -> dict:
-    a, empresa, tipo, dia_vencimento, responsavel = linha
-    return {"id": a.id, "empresa_id": a.empresa_id, "empresa_nome": empresa,
+    a, empresa, cnpj, tipo, regime, dia_vencimento, responsavel = linha
+    return {"id": a.id, "empresa_id": a.empresa_id, "empresa_nome": empresa, "empresa_cnpj": cnpj,
             "competencia": competencia_texto(a.competencia),
-            "tipo_obrigacao_id": a.tipo_obrigacao_id, "tipo_nome": tipo,
+            "tipo_obrigacao_id": a.tipo_obrigacao_id, "tipo_nome": tipo, "regime": regime.value,
             "situacao": a.situacao.value,
             "situacao_exibida": situacao_exibida(a.situacao, dia_vencimento, a.competencia, hoje),
             "data_conclusao": a.data_conclusao.isoformat() if a.data_conclusao else None,
@@ -150,7 +151,27 @@ def montar_matriz(db: Session, competencia: date, regime: Regime, hoje: date) ->
             "tipos": [{"id": t.id, "nome": t.nome} for t in tipos],
             "linhas": [{"carteira_id": c.id,
                         "empresa": {"id": e.id, "razao_social": c.nome_no_mes or e.razao_social,
+                                    "razao_social_cadastro": e.razao_social,
                                     "codigo": e.codigo, "cnpj": e.cnpj, "municipio": e.municipio,
                                     "ativo": e.ativo},
                         "celulas": celulas[e.id]} for c, e in linhas_carteira],
             "totais": totais}
+
+
+def montar_painel(db: Session, competencia: date, regime: Regime | None, hoje: date) -> dict:
+    """Totais por situação exibida (ATRASADO incluso) e por responsável, num GROUP BY só."""
+    exibida = case((_atrasado(hoje), "ATRASADO"), else_=cast(Atividade.situacao, String))
+    consulta = (_juncoes(select(Atividade.responsavel_id, Usuario.nome, exibida, func.count()))
+                .where(Atividade.competencia == competencia)
+                .group_by(Atividade.responsavel_id, Usuario.nome, exibida))
+    if regime:
+        consulta = consulta.where(TipoObrigacao.regime == regime)
+    totais = dict.fromkeys(SITUACOES_TOTAIS, 0)
+    por_responsavel: dict[int | None, dict] = {}
+    for responsavel_id, nome, situacao, quantidade in db.execute(consulta):
+        linha = por_responsavel.setdefault(responsavel_id, {"responsavel_id": responsavel_id, "nome": nome,
+                                                            "totais": dict.fromkeys(SITUACOES_TOTAIS, 0)})
+        linha["totais"][situacao] += quantidade
+        totais[situacao] += quantidade
+    return {"competencia": competencia_texto(competencia), "regime": regime.value if regime else None,
+            "totais": totais, "por_responsavel": sorted(por_responsavel.values(), key=lambda l: l["nome"] or "")}

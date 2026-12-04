@@ -5,11 +5,11 @@ from fastapi import HTTPException
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models import Atividade, Usuario
+from app.models import Atividade, Empresa, Usuario
 from app.services.concorrencia import (ConflitoEdicao, RegistroExcluido, ResultadoEdicao, aplicar_edicao,
                                        excluir_com_versao)
 
-MSG_EXCLUIDO = "Este lançamento foi excluído."
+MSG_EXCLUIDO = {Atividade: "Este lançamento foi excluído.", Empresa: "Esta empresa foi excluída."}
 
 
 def _conflito_http(erro: ConflitoEdicao, modelo: type) -> HTTPException:
@@ -28,7 +28,7 @@ def executar_edicao(db: Session, modelo: type, id: int, version: int, alteracoes
     try:
         return aplicar_edicao(db, modelo, id, version, alteracoes, usuario.id, vistos)
     except RegistroExcluido:  # o serviço já desfez a transação
-        raise HTTPException(404, MSG_EXCLUIDO) from None
+        raise HTTPException(404, MSG_EXCLUIDO[modelo]) from None
     except ConflitoEdicao as erro:  # idem: nada foi gravado
         raise _conflito_http(erro, modelo) from None
     except IntegrityError:  # ex.: CNPJ repetido, só detectado no commit; solta a trava
@@ -44,7 +44,7 @@ def executar_exclusao(db: Session, modelo: type, id: int, version: int, usuario:
     try:
         return excluir_com_versao(db, modelo, id, version, usuario.id)
     except RegistroExcluido:
-        raise HTTPException(404, MSG_EXCLUIDO) from None
+        raise HTTPException(404, MSG_EXCLUIDO[modelo]) from None
     except ConflitoEdicao as erro:
         raise _conflito_http(erro, modelo) from None
     except IntegrityError:  # chave estrangeira: surgiu um vínculo entre a conferência e a exclusão

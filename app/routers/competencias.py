@@ -12,7 +12,7 @@ from app.db import get_db
 from app.deps import usuario_atual
 from app.models import Carteira, Empresa, Regime, Usuario
 from app.schemas import CarteiraEntrada, Competencia, competencia_texto
-from app.services.consultas import montar_matriz
+from app.services.consultas import montar_matriz, montar_painel
 from app.services.eventos import broadcaster, montar_evento
 
 router = APIRouter(prefix="/api", tags=["competencias"], dependencies=[Depends(usuario_atual)])
@@ -38,7 +38,7 @@ def listar_competencias(db: Session = Depends(get_db)):
 def abrir_competencia(competencia: Annotated[Competencia, Path()], db: Session = Depends(get_db),
                       usuario: Usuario = Depends(usuario_atual)):
     """Cria a carteira do mês copiando a do mês anterior (só empresas ativas). Idempotente."""
-    por = usuario.nome
+    por, por_id = usuario.nome, usuario.id
     if db.scalar(select(func.count()).select_from(Carteira).where(Carteira.competencia == competencia)):
         return {"competencia": competencia_texto(competencia), "ja_existia": True,
                 "carteira": _carteira_do_mes(db, competencia)}
@@ -65,14 +65,14 @@ def abrir_competencia(competencia: Annotated[Competencia, Path()], db: Session =
         raise HTTPException(422, "Não há carteira ativa no mês anterior para copiar.")
     if inseridas:
         # id 0: o evento vale para a carteira inteira do mês, não para uma linha
-        broadcaster.publicar(montar_evento("carteira", 0, "criado", None, por, competencia_texto(competencia)))
+        broadcaster.publicar(montar_evento("carteira", 0, "criado", None, por, competencia_texto(competencia), por_id))
     return {"competencia": competencia_texto(competencia), "ja_existia": inseridas == 0, "carteira": carteira}
 
 
 @router.post("/carteira", status_code=201)
 def incluir_na_carteira(corpo: CarteiraEntrada, db: Session = Depends(get_db),
                         usuario: Usuario = Depends(usuario_atual)):
-    por = usuario.nome
+    por, por_id = usuario.nome, usuario.id
     empresa = db.get(Empresa, corpo.empresa_id)
     if empresa is None:
         raise HTTPException(422, [{"campo": "empresa_id", "mensagem": "Registro não encontrado."}])
@@ -86,23 +86,30 @@ def incluir_na_carteira(corpo: CarteiraEntrada, db: Session = Depends(get_db),
     except IntegrityError:
         db.rollback()
         raise HTTPException(409, "Empresa já está na carteira deste mês.") from None
-    broadcaster.publicar(montar_evento("carteira", linha.id, "criado", None, por, competencia_texto(corpo.competencia)))
+    broadcaster.publicar(montar_evento("carteira", linha.id, "criado", None, por, competencia_texto(corpo.competencia), por_id))
     return _carteira_dict(linha)
 
 
 @router.delete("/carteira/{id}")
 def retirar_da_carteira(id: int, db: Session = Depends(get_db), usuario: Usuario = Depends(usuario_atual)):
-    por = usuario.nome
+    por, por_id = usuario.nome, usuario.id
     linha = db.get(Carteira, id)
     if linha is None:
         raise HTTPException(404, "Linha da carteira não encontrada.")
     competencia = competencia_texto(linha.competencia)
     db.delete(linha)
     db.commit()
-    broadcaster.publicar(montar_evento("carteira", id, "excluido", None, por, competencia))
+    broadcaster.publicar(montar_evento("carteira", id, "excluido", None, por, competencia, por_id))
     return Response(status_code=204)
 
 
 @router.get("/matriz")
 def matriz(competencia: Annotated[Competencia, Query()], regime: Regime, db: Session = Depends(get_db)):
     return montar_matriz(db, competencia, regime, date.today())
+
+
+@router.get("/painel")
+def painel(competencia: Annotated[Competencia, Query()], regime: Regime | None = None,
+           db: Session = Depends(get_db)):
+    """Totais por situação e por responsável da competência (sem `regime`: os dois regimes juntos)."""
+    return montar_painel(db, competencia, regime, date.today())

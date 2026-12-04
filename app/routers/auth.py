@@ -36,7 +36,7 @@ def logout(request: Request):
 
 @router.get("/me")
 def me(usuario: Usuario = Depends(usuario_atual)):
-    return {"id": usuario.id, "nome": usuario.nome, "login": usuario.login}
+    return {"id": usuario.id, "nome": usuario.nome, "login": usuario.login, "admin": usuario.admin}
 
 
 @router.get("/usuarios", dependencies=[Depends(usuario_atual)])

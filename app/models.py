@@ -53,6 +53,7 @@ class Usuario(Base):
     login: Mapped[str] = mapped_column(String(50), unique=True)
     senha_hash: Mapped[str] = mapped_column(String(200))
     ativo: Mapped[bool] = mapped_column(Boolean, default=True)
+    admin: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")  # só o admin importa a planilha
     criado_em: Mapped[datetime] = _agora()
 
 

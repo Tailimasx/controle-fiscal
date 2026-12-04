@@ -5,10 +5,11 @@ from io import BytesIO
 from typing import Literal
 
 import pandas as pd
+from openpyxl import Workbook
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Atividade, Canal, Empresa, Regime, Situacao
+from app.models import Atividade, Canal, Carteira, Empresa, Regime, Situacao
 from app.schemas import FiltroAtividades
 from app.services.consultas import listar_atividades, montar_matriz
 
@@ -51,14 +52,18 @@ def texto_celula(atividades: list[Atividade]) -> str:
     return " | ".join(t for t in map(_texto_atividade, atividades) if t)
 
 
+def _ajustar_larguras(planilha) -> None:
+    """Largura de cada coluna pelo maior texto dela (limitada)."""
+    for coluna in planilha.columns:
+        maior = max((len(str(c.value)) for c in coluna if c.value is not None), default=0)
+        planilha.column_dimensions[coluna[0].column_letter].width = min(maior + 2, 50)
+
+
 def _xlsx(tabela: pd.DataFrame, aba: str) -> bytes:
     saida = BytesIO()
     with pd.ExcelWriter(saida, engine="openpyxl", date_format="DD/MM/YYYY") as escritor:
         tabela.to_excel(escritor, sheet_name=aba, index=False)
-        planilha = escritor.sheets[aba]
-        for coluna in planilha.columns:  # largura pelo maior texto da coluna (limitada)
-            maior = max(len(str(c.value)) for c in coluna if c.value is not None)
-            planilha.column_dimensions[coluna[0].column_letter].width = min(maior + 2, 50)
+        _ajustar_larguras(escritor.sheets[aba])
     return saida.getvalue()
 
 
@@ -91,14 +96,47 @@ def exportar_lancamentos(session: Session, filtros: FiltroAtividades, formato: L
     return _xlsx(tabela, "Lançamentos")
 
 
-def exportar_matriz(session: Session, competencia: date, regime: Regime, hoje: date | None = None) -> bytes:
-    """A matriz do mês (empresas x obrigações) em xlsx, com o texto das células como na planilha."""
-    matriz = montar_matriz(session, competencia, regime, hoje or date.today())
+def _tabela_da_matriz(session: Session, matriz: dict) -> tuple[list[str], list[list[str]]]:
+    """Cabeçalho e linhas (uma por empresa) da matriz, com o texto das células como na planilha."""
     ids = [item["id"] for linha in matriz["linhas"] for itens in linha["celulas"].values() for item in itens]
     atividades = {a.id: a for a in session.scalars(select(Atividade).where(Atividade.id.in_(ids)))}
     linhas = [[linha["empresa"]["razao_social"], linha["empresa"]["cnpj"]]
               + [texto_celula([atividades[i["id"]] for i in linha["celulas"].get(str(t["id"]), [])])
                  for t in matriz["tipos"]]
               for linha in matriz["linhas"]]
-    return _xlsx(pd.DataFrame(linhas, columns=["Empresa", "CNPJ"] + [t["nome"] for t in matriz["tipos"]]),
-                 "Controle")
+    return ["Empresa", "CNPJ"] + [t["nome"] for t in matriz["tipos"]], linhas
+
+
+def exportar_matriz(session: Session, competencia: date, regime: Regime, hoje: date | None = None) -> bytes:
+    """A matriz do mês (empresas x obrigações) em xlsx, com o texto das células como na planilha."""
+    matriz = montar_matriz(session, competencia, regime, hoje or date.today())
+    cabecalho, linhas = _tabela_da_matriz(session, matriz)
+    return _xlsx(pd.DataFrame(linhas, columns=cabecalho), "Controle")
+
+
+BLOCOS = ((Regime.PRESUMIDO_REAL, "Lucro Presumido/Real"), (Regime.SIMPLES, "Simples Nacional"))
+
+
+def exportar_completa(session: Session, hoje: date | None = None) -> bytes:
+    """A planilha inteira: uma aba "MM-AAAA" por competência (da mais antiga à mais recente), cada uma com os
+    blocos Presumido/Real e Simples (título, cabeçalho "EMPRESA" + obrigações, uma linha por empresa)."""
+    hoje = hoje or date.today()
+    livro = Workbook()
+    livro.remove(livro.active)
+    for competencia in session.scalars(select(Carteira.competencia).distinct().order_by(Carteira.competencia)):
+        aba = livro.create_sheet(competencia.strftime("%m-%Y"))
+        for regime, titulo in BLOCOS:
+            matriz = montar_matriz(session, competencia, regime, hoje)
+            if not matriz["linhas"]:  # sem carteira neste regime no mês: bloco omitido
+                continue
+            cabecalho, linhas = _tabela_da_matriz(session, matriz)
+            if aba.max_row > 1:
+                aba.append([])  # linha em branco entre os blocos
+            aba.append([titulo])
+            aba.append(["EMPRESA"] + cabecalho[1:])  # como o cabeçalho da planilha original
+            for linha in linhas:
+                aba.append(linha)
+        _ajustar_larguras(aba)
+    saida = BytesIO()
+    livro.save(saida)
+    return saida.getvalue()

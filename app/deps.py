@@ -22,6 +22,13 @@ def usuario_atual(request: Request, db: Session = Depends(get_db)) -> Usuario:
     return usuario
 
 
+def administrador(usuario: Usuario = Depends(usuario_atual)) -> Usuario:
+    """Só o administrador (Fiscal 1); os demais recebem 403."""
+    if not usuario.admin:
+        raise HTTPException(403, "Somente o administrador pode importar a planilha.")
+    return usuario
+
+
 def usuario_pagina(request: Request, db: Session = Depends(get_db)) -> Usuario:
     """Como `usuario_atual`, mas para páginas HTML: sem sessão, 303 para o login, que depois volta aqui."""
     usuario = _usuario_da_sessao(request, db)

@@ -2,10 +2,152 @@
 {% block conteudo %}
 <header class="cabecalho-pagina">
   <h1>Empresas</h1>
-  <p>Cadastro das empresas atendidas e seus lançamentos.</p>
+  <p>Cadastro das empresas atendidas. Clique numa linha para editar o cadastro e ver os lançamentos dela.</p>
 </header>
-<section class="estado-vazio">
-  <h2>A lista de empresas aparece aqui.</h2>
-  <p>Selecione uma empresa para editar o cadastro ou ver os lançamentos dela; use “Nova empresa” para cadastrar.</p>
+
+<form id="filtros" class="barra-filtros" role="search" aria-label="Filtros das empresas">
+  <div class="campo campo-busca">
+    <label for="filtro-q">Empresa</label>
+    <input id="filtro-q" name="q" type="search" placeholder="Nome, código ou CNPJ" autocomplete="off">
+  </div>
+  <div class="campo">
+    <label for="filtro-regime">Regime</label>
+    <select id="filtro-regime" name="regime">
+      <option value="">Todos</option>
+      <option value="SIMPLES">Simples Nacional</option>
+      <option value="PRESUMIDO_REAL">Presumido/Real</option>
+    </select>
+  </div>
+  <div class="campo">
+    <label for="filtro-ativo">Situação</label>
+    <select id="filtro-ativo" name="ativo">
+      <option value="">Todas</option>
+      <option value="true">Ativas</option>
+      <option value="false">Inativas</option>
+    </select>
+  </div>
+  <button type="button" id="nova-empresa" class="botao botao-primario barra-filtros-acao">+ Nova empresa</button>
+</form>
+
+<section id="lista-area" class="lista-area" aria-busy="true">
+  <div id="lista-vazia" class="estado-vazio" hidden></div>
+  <div class="lista-rolagem">
+    <table id="lista" class="tabela tabela-lista" aria-label="Empresas">
+      <thead>
+        <tr>
+          <th scope="col">Razão social</th>
+          <th scope="col">CNPJ</th>
+          <th scope="col">Código</th>
+          <th scope="col">Município</th>
+          <th scope="col">Regime</th>
+          <th scope="col">Ativa</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </div>
+  <p id="lista-total" class="matriz-rodape" aria-live="polite">Carregando…</p>
 </section>
+
+{# Painel da empresa (clonado pelo empresas.js). data-preservar: o que foi digitado volta depois de um novo login. #}
+<template id="modelo-empresa">
+  <div class="lancamento">
+    <header class="lancamento-cabecalho">
+      <p class="lancamento-contexto"></p>
+      <h2 class="lancamento-titulo"></h2>
+    </header>
+    <p class="lancamento-aviso lancamento-alteracao" role="status" hidden></p>
+    <form id="form-empresa" class="form-lancamento" data-preservar novalidate>
+      <input type="hidden" name="_carregado">
+      <input type="hidden" name="ativo" value="true">
+      <div class="campo">
+        <label for="emp-razao-social">Razão social</label>
+        <input id="emp-razao-social" name="razao_social" type="text" maxlength="200" autocomplete="off" aria-describedby="erro-razao_social">
+        <p id="erro-razao_social" class="erro-campo" hidden></p>
+      </div>
+      <div class="form-linha">
+        <div class="campo">
+          <label for="emp-cnpj">CNPJ</label>
+          <input id="emp-cnpj" name="cnpj" type="text" inputmode="numeric" maxlength="18" placeholder="00.000.000/0000-00" autocomplete="off" aria-describedby="erro-cnpj">
+          <p id="erro-cnpj" class="erro-campo" hidden></p>
+        </div>
+        <div class="campo">
+          <label for="emp-regime">Regime</label>
+          <select id="emp-regime" name="regime_atual">
+            <option value="SIMPLES">Simples Nacional</option>
+            <option value="PRESUMIDO_REAL">Presumido/Real</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-linha">
+        <div class="campo">
+          <label for="emp-codigo">Código</label>
+          <input id="emp-codigo" name="codigo" type="text" maxlength="50" autocomplete="off">
+        </div>
+        <div class="campo">
+          <label for="emp-municipio">Município</label>
+          <input id="emp-municipio" name="municipio" type="text" maxlength="100" autocomplete="off">
+        </div>
+      </div>
+      <div class="form-linha">
+        <div class="campo">
+          <label for="emp-insc-estadual">Inscrição estadual</label>
+          <input id="emp-insc-estadual" name="insc_estadual" type="text" maxlength="50" autocomplete="off">
+        </div>
+        <div class="campo">
+          <label for="emp-insc-municipal">Inscrição municipal</label>
+          <input id="emp-insc-municipal" name="insc_municipal" type="text" maxlength="50" autocomplete="off">
+        </div>
+      </div>
+      <div class="form-linha">
+        <div class="campo">
+          <label for="emp-perfil">Perfil</label>
+          <input id="emp-perfil" name="perfil" type="text" maxlength="100" autocomplete="off">
+        </div>
+        <div class="campo">
+          <label for="emp-anexo">Anexo</label>
+          <input id="emp-anexo" name="anexo" type="text" maxlength="50" autocomplete="off">
+        </div>
+      </div>
+      <div class="campo">
+        <label for="emp-observacao">Observação</label>
+        <textarea id="emp-observacao" name="observacao" rows="3"></textarea>
+      </div>
+      <p class="lancamento-origem empresa-situacao"></p>
+      <div class="lancamento-acoes">
+        <button type="submit" class="botao botao-primario">Salvar</button>
+        <button type="button" class="botao" data-acao="alternar-ativo">Inativar</button>
+        <button type="button" class="botao botao-perigo" data-acao="excluir">Excluir</button>
+      </div>
+      <div class="confirmar-exclusao" role="group" aria-label="Confirmar exclusão" hidden>
+        <p>Excluir esta empresa? Não dá para desfazer. Só é possível se ela não tiver lançamentos.</p>
+        <button type="button" class="botao botao-perigo-cheio" data-acao="confirmar-exclusao">Excluir empresa</button>
+        <button type="button" class="botao" data-acao="cancelar-exclusao">Cancelar</button>
+      </div>
+    </form>
+    <section class="empresa-lancamentos" aria-labelledby="empresa-lancamentos-titulo" hidden>
+      <h3 id="empresa-lancamentos-titulo">Lançamentos da empresa</h3>
+      <p class="empresa-lancamentos-vazio" hidden>Esta empresa ainda não tem lançamentos.</p>
+      <table class="tabela tabela-lista">
+        <thead>
+          <tr>
+            <th scope="col">Competência</th>
+            <th scope="col">Obrigação</th>
+            <th scope="col">Situação</th>
+            <th scope="col">Controle</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+      <nav class="paginacao" aria-label="Paginação dos lançamentos da empresa">
+        <button type="button" class="botao botao-pequeno" data-acao="anterior">Anterior</button>
+        <span class="empresa-lancamentos-pagina"></span>
+        <button type="button" class="botao botao-pequeno" data-acao="proxima">Próxima</button>
+      </nav>
+    </section>
+  </div>
+</template>
+{% endblock %}
+{% block scripts %}
+<script type="module" src="/static/js/empresas.js"></script>
 {% endblock %}
